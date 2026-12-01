@@ -12,6 +12,8 @@ const loading = ref(false)
 const resModal = ref<any>(null)
 const resLista = ref<any[]>([])
 const resDetalle = ref<any[] | null>(null)
+// Historial de intentos del alumno abierto en el detalle.
+const intentos = ref<any[]>([])
 const resEstudiante = ref<any>(null)
 const resLoading = ref(false)
 const detalleFiltro = ref<'all' | 'correct' | 'wrong' | 'open'>('all')
@@ -40,6 +42,7 @@ const detalleStats = computed(() => {
 function cerrarDetalle() {
   resDetalle.value = null
   resEstudiante.value = null
+  intentos.value = []
   detalleFiltro.value = 'all'
 }
 
@@ -47,6 +50,7 @@ async function verResultados(ex: any) {
   resModal.value = ex
   resDetalle.value = null
   resEstudiante.value = null
+  intentos.value = []
   detalleFiltro.value = 'all'
   resLoading.value = true
   try {
@@ -63,11 +67,25 @@ async function verDetalle(est: any) {
   detalleFiltro.value = 'all'
   resLoading.value = true
   try {
-    const r = await api.get(`/instructor/examenes/${resModal.value.id}/resultados/${est.user_id}`)
+    const base = `/instructor/examenes/${resModal.value.id}/resultados/${est.user_id}`
+    const [r, i] = await Promise.all([
+      api.get(base),
+      // El historial es un añadido: si falla, el detalle de respuestas se
+      // muestra igual en lugar de dejar la pantalla vacía.
+      api.get(`${base}/intentos`).catch(() => ({ data: [] })),
+    ])
     resDetalle.value = r.data || []
+    intentos.value = Array.isArray(i.data) ? i.data : []
   } finally {
     resLoading.value = false
   }
+}
+
+function fechaIntento(iso: string) {
+  const d = new Date(iso)
+  return Number.isNaN(d.getTime())
+    ? ''
+    : d.toLocaleString('es-MX', { dateStyle: 'medium', timeStyle: 'short' })
 }
 
 function scoreColor(pct: number) {
@@ -98,6 +116,9 @@ const form = ref({
   title: '',
   description: '',
   capacitacion_id: null as string | null,
+  // Porcentaje que hay que sacar para aprobar. 80 es lo que se exigía antes de
+  // que fuera configurable, así que es el valor por defecto.
+  calificacion_minima: 80,
   preguntas: [] as Array<{
     // `id` vacío = fila nueva. Con id, el backend la actualiza en su sitio en
     // lugar de borrarla y recrearla, que se llevaría por delante las respuestas
@@ -114,7 +135,7 @@ const form = ref({
 
 function formVacio() {
   originalPreguntas.value = []
-  return { title: '', description: '', capacitacion_id: null as string | null, preguntas: [] }
+  return { title: '', description: '', capacitacion_id: null as string | null, calificacion_minima: 80, preguntas: [] }
 }
 
 function nuevoExamen() {
@@ -143,6 +164,7 @@ async function editar(ex: any) {
       title: data.title ?? '',
       description: data.description ?? '',
       capacitacion_id: data.capacitacion_id || null,
+      calificacion_minima: Number(data.calificacion_minima) || 80,
       preguntas: (data.preguntas ?? []).map((p: any) => ({
         id: p.id,
         texto: p.texto ?? '',
@@ -224,6 +246,10 @@ onMounted(load)
 async function guardar() {
   if (!form.value.title) { toast.error('El titulo es requerido'); return }
   if (!form.value.preguntas.length) { toast.error('Agrega al menos una pregunta'); return }
+  const minima = Number(form.value.calificacion_minima)
+  if (!Number.isFinite(minima) || minima < 1 || minima > 100) {
+    toast.error('La calificación mínima debe estar entre 1 y 100'); return
+  }
   for (const p of form.value.preguntas) {
     if (!p.texto) { toast.error('Todas las preguntas necesitan texto'); return }
     if (p.valor <= 0) { toast.error('El valor debe ser mayor a 0'); return }
@@ -250,6 +276,7 @@ async function guardar() {
     const payload: any = {
       title: form.value.title,
       description: form.value.description,
+      calificacion_minima: minima,
       preguntas: form.value.preguntas.map(p => ({
         id: p.id,
         texto: p.texto,
@@ -315,6 +342,15 @@ async function eliminar(id: string) {
             <div class="field full">
               <label class="field-label" for="ex-desc">Descripción <span style="color:var(--muted);font-weight:400">(opcional)</span></label>
               <textarea id="ex-desc" v-model="form.description" placeholder="Instrucciones o contexto del examen..." rows="2" class="field-input" style="resize:vertical" />
+            </div>
+            <div class="field">
+              <label class="field-label" for="ex-min">Calificación mínima para aprobar (%)</label>
+              <input id="ex-min" v-model.number="form.calificacion_minima" type="number"
+                     min="1" max="100" step="1" class="field-input" />
+              <small class="ex-min-ayuda">
+                Si el examen está enlazado a un curso, aprobarlo es requisito para
+                recibir la constancia DC-3.
+              </small>
             </div>
             <div class="field full">
               <label class="field-label" for="ex-cap">Enlazar a curso <span style="color:var(--muted);font-weight:400">(opcional)</span></label>
@@ -552,7 +588,7 @@ async function eliminar(id: string) {
           <span class="det-score-pill" :style="{ background: scoreColor(resEstudiante?.porcentaje) + '18', color: scoreColor(resEstudiante?.porcentaje) }">
             {{ resEstudiante?.porcentaje?.toFixed(0) }}%
           </span>
-          <span class="det-pts">{{ resEstudiante?.puntaje?.toFixed(1) }} / {{ resEstudiante?.puntaje_max?.toFixed(1) }} pts</span>
+          <span class="det-pts">{{ resEstudiante?.puntaje?.toFixed(1) }} / {{ resEstudiante?.puntaje_max?.toFixed(1) }} pts · mín. {{ resModal?.calificacion_minima || 80 }}%</span>
         </div>
       </div>
 
@@ -573,6 +609,19 @@ async function eliminar(id: string) {
           <span class="det-chip-count" :style="f.color && detalleFiltro !== f.key ? { color: f.color } : {}">{{ f.count }}</span>
           {{ f.label }}
         </button>
+      </div>
+
+      <div v-if="intentos.length" class="det-intentos">
+        <strong>Intentos ({{ intentos.length }})</strong>
+        <ul>
+          <li v-for="i in intentos" :key="i.numero" :class="i.aprobado ? 'int-ok' : 'int-no'">
+            <span class="int-num">#{{ i.numero }}</span>
+            <span class="int-pct">{{ Number(i.porcentaje).toFixed(0) }}%</span>
+            <span class="int-estado">{{ i.aprobado ? 'Aprobó' : 'No aprobó' }}</span>
+            <span class="int-fecha">{{ fechaIntento(i.created_at) }}</span>
+          </li>
+        </ul>
+        <small>Las respuestas de abajo son las del último intento.</small>
       </div>
 
       <div class="det-body">
@@ -848,6 +897,21 @@ async function eliminar(id: string) {
   padding: 12px 28px; background: var(--surface); border-bottom: 1px solid var(--border-light);
   flex-shrink: 0; flex-wrap: wrap;
 }
+.ex-min-ayuda { display: block; margin-top: 4px; color: var(--muted); font-size: 0.78rem; line-height: 1.4; }
+.det-intentos {
+  padding: 12px 28px; background: var(--surface); border-bottom: 1px solid var(--border-light);
+  flex-shrink: 0; font-size: 0.85rem;
+}
+.det-intentos ul { list-style: none; margin: 8px 0 6px; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.det-intentos li {
+  display: flex; align-items: center; gap: 8px;
+  padding: 5px 12px; border-radius: 20px; border: 1px solid var(--border-light);
+}
+.det-intentos li.int-ok { color: #10b981; border-color: #10b98150; background: #10b98114; }
+.det-intentos li.int-no { color: #ef4444; border-color: #ef444450; background: #ef444414; }
+.det-intentos .int-num { font-weight: 700; }
+.det-intentos .int-fecha { color: var(--muted); font-size: 0.78rem; }
+.det-intentos small { color: var(--muted); }
 .det-stat-chip {
   display: flex; align-items: center; gap: 6px;
   padding: 6px 14px; border-radius: 20px;

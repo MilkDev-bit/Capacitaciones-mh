@@ -23,6 +23,14 @@ service ExamenesService {
   rpc InstructorDeleteExamen(ExamenRequest) returns (EmptyResponse);
   rpc InstructorGetResultados(ExamenRequest) returns (ListResultadosResponse);
   rpc InstructorGetRespuestasUsuario(RespuestasUsuarioRequest) returns (RespuestasResponse);
+  // Historial de intentos de un alumno en un examen. Cada envío queda registrado:
+  // las respuestas de `respuestas_examen` solo conservan el último.
+  rpc InstructorGetIntentos(RespuestasUsuarioRequest) returns (IntentosResponse);
+
+  // ── Interno (gateway) ─────────────────────────────────────────────────────
+  // Qué exámenes de un curso le faltan por aprobar a un alumno. El gateway lo
+  // consulta antes de emitir la constancia DC-3.
+  rpc EstadoExamenesCurso(EstadoExamenesRequest) returns (EstadoExamenesResponse);
 
   // ── Admin ─────────────────────────────────────────────────────────────────
   rpc AdminListExamenes(EmptyRequest) returns (ListExamenesResponse);
@@ -67,6 +75,8 @@ message CreateExamenRequest {
   string          description     = 3;
   string          capacitacion_id = 4;
   repeated PreguntaInput preguntas = 5;
+  // Porcentaje mínimo para aprobar. 0 = no indicado: se usa 80.
+  double          calificacion_minima = 6;
 }
 
 // UpdateExamenRequest reemplaza el contenido de un examen conservando lo que no
@@ -89,6 +99,8 @@ message UpdateExamenRequest {
   string          description     = 4;
   string          capacitacion_id = 5;
   repeated PreguntaInput preguntas = 6;
+  // 0 = no cambiar la mínima actual del examen.
+  double          calificacion_minima = 7;
 }
 
 message PreguntaInput {
@@ -139,6 +151,8 @@ message ExamenResponse {
   repeated Pregunta preguntas       = 7;
   bool              ya_respondido   = 8;
   double            porcentaje      = 9;
+  // Porcentaje mínimo para aprobar este examen (por defecto 80).
+  double            calificacion_minima = 10;
 }
 
 message Pregunta {
@@ -170,6 +184,11 @@ message ResultadoResponse {
   double puntaje     = 3;
   double puntaje_max = 4;
   double porcentaje  = 5;
+  bool   aprobado    = 6;
+  // La mínima con la que se evaluó ESTE intento.
+  double calificacion_minima = 7;
+  // Número de intento del alumno en este examen (1, 2, 3…).
+  int32  intento     = 8;
 }
 
 message ResultadoUsuario {
@@ -196,6 +215,41 @@ message RespuestasResponse {
   repeated RespuestaDetalle respuestas = 1;
   double puntaje     = 2;
   double porcentaje  = 3;
+}
+
+message Intento {
+  int32  numero      = 1;
+  double puntaje     = 2;
+  double puntaje_max = 3;
+  double porcentaje  = 4;
+  double calificacion_minima = 5;
+  bool   aprobado    = 6;
+  string created_at  = 7;
+}
+
+message IntentosResponse {
+  repeated Intento intentos = 1;
+}
+
+message EstadoExamenesRequest {
+  string capacitacion_id = 1;
+  string user_id         = 2;
+}
+
+// Un examen del curso que el alumno todavía no aprobó.
+message ExamenPendiente {
+  string examen_id           = 1;
+  string titulo              = 2;
+  double calificacion_minima = 3;
+  // Porcentaje de su último intento; 0 si no lo ha presentado.
+  double porcentaje          = 4;
+  int32  intentos            = 5;
+}
+
+message EstadoExamenesResponse {
+  // Exámenes del curso que cuentan (con al menos una pregunta).
+  int32 total = 1;
+  repeated ExamenPendiente pendientes = 2;
 }
 
 message EmptyResponse {}

@@ -21,6 +21,7 @@
 import { ref, computed, onMounted, watch } from 'vue'
 import api from '../api'
 import { toast } from '../utils/toast'
+import { useDC3Store } from '../stores/dc3'
 import { estadoDC3, OCUPACIONES_CNO, ocupacionCNO } from '../utils/dc3'
 import { uploadToR2 } from '../utils/upload'
 
@@ -48,6 +49,8 @@ const props = withDefaults(defineProps<{
 
 const emit = defineEmits<{ (e: 'emitida', url: string): void }>()
 
+const dc3Store = useDC3Store()
+
 const cargando = ref(false)
 const guardando = ref(false)
 const constanciaUrl = ref('')
@@ -57,6 +60,16 @@ const consultado = ref(false)
 const errorCarga = ref('')
 /** Campos que el servidor reportó como vacíos en el último intento de emisión. */
 const faltantes = ref<string[]>([])
+
+/** Un examen del curso que el alumno todavía no aprueba. */
+type ExamenPendiente = {
+  examen_id: string
+  titulo: string
+  calificacion_minima: number
+  porcentaje: number
+  intentos: number
+}
+const examenesPendientes = ref<ExamenPendiente[]>([])
 
 const form = ref({
   curp: '', puesto: '', ocupacion_especifica: '',
@@ -134,6 +147,7 @@ const estado = computed(() => estadoDC3({
   trabajadorCompleto: trabajadorCompleto.value,
   empresaCompleta: empresaCompleta.value,
   editando: editando.value,
+  examenesPendientes: examenesPendientes.value.length,
 }))
 
 const curpValida = computed(() => form.value.curp.trim().length === 18)
@@ -162,6 +176,7 @@ async function consultar() {
     constanciaUrl.value = data.constancia_url || ''
     trabajadorCompleto.value = !!data.trabajador_completo
     empresaCompleta.value = !!data.empresa_completa
+    examenesPendientes.value = Array.isArray(data.examenes_pendientes) ? data.examenes_pendientes : []
     // De dónde saldrá la empresa y cuál es, para que el alumno sepa a nombre de
     // quién va su constancia antes de decidir si declara la suya.
     tieneEmpresaPropia.value = data.empresa_origen === 'alumno'
@@ -447,6 +462,31 @@ watch(() => props.cursoId, () => {
       </div>
     </template>
 
+    <!-- Falta aprobar un examen del curso -->
+    <template v-else-if="estado === 'falta-examen'">
+      <p class="dc3-lead">
+        Tus datos están guardados. Para recibir tu constancia necesitas aprobar
+        {{ examenesPendientes.length === 1 ? 'el examen de este curso' : 'los exámenes de este curso' }};
+        en cuanto lo logres la emitimos automáticamente y la verás en <b>Mis constancias</b>.
+      </p>
+      <ul class="dc3-faltantes">
+        <li v-for="p in examenesPendientes" :key="p.examen_id" class="dc3-examen">
+          <span>
+            <b>{{ p.titulo }}</b> — mínimo {{ p.calificacion_minima }}%
+            <template v-if="p.intentos > 0">
+              · tu último intento: {{ Math.round(p.porcentaje) }}%
+            </template>
+            <template v-else> · aún no lo presentas</template>
+          </span>
+          <router-link :to="'/usuario/examenes/' + p.examen_id" class="btn btn-primary btn-sm"
+                       @click="dc3Store.cerrar()">
+            {{ p.intentos > 0 ? 'Reintentar' : 'Presentar' }}
+          </router-link>
+        </li>
+      </ul>
+      <button class="btn btn-ghost" @click="editando = true">Revisar mis datos</button>
+    </template>
+
     <!-- Falta que el instructor configure la empresa -->
     <template v-else-if="estado === 'falta-empresa'">
       <!--
@@ -583,6 +623,14 @@ watch(() => props.cursoId, () => {
 /* El input va oculto dentro del label: un file input nativo no se puede
    estilar y quedaría fuera del sistema visual del resto del formulario. */
 .dc3-logo-btn { cursor: pointer; }
+
+.dc3-examen {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
 
 .dc3-faltantes {
   margin: 0 0 16px;

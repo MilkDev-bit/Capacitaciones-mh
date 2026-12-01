@@ -239,8 +239,10 @@ type CreateExamenRequest struct {
 	Description    string                 `protobuf:"bytes,3,opt,name=description,proto3" json:"description,omitempty"`
 	CapacitacionId string                 `protobuf:"bytes,4,opt,name=capacitacion_id,json=capacitacionId,proto3" json:"capacitacion_id,omitempty"`
 	Preguntas      []*PreguntaInput       `protobuf:"bytes,5,rep,name=preguntas,proto3" json:"preguntas,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// Porcentaje mínimo para aprobar. 0 = no indicado: se usa 80.
+	CalificacionMinima float64 `protobuf:"fixed64,6,opt,name=calificacion_minima,json=calificacionMinima,proto3" json:"calificacion_minima,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *CreateExamenRequest) Reset() {
@@ -308,6 +310,13 @@ func (x *CreateExamenRequest) GetPreguntas() []*PreguntaInput {
 	return nil
 }
 
+func (x *CreateExamenRequest) GetCalificacionMinima() float64 {
+	if x != nil {
+		return x.CalificacionMinima
+	}
+	return 0
+}
+
 // UpdateExamenRequest reemplaza el contenido de un examen conservando lo que no
 // cambia.
 //
@@ -329,8 +338,10 @@ type UpdateExamenRequest struct {
 	Description    string                 `protobuf:"bytes,4,opt,name=description,proto3" json:"description,omitempty"`
 	CapacitacionId string                 `protobuf:"bytes,5,opt,name=capacitacion_id,json=capacitacionId,proto3" json:"capacitacion_id,omitempty"`
 	Preguntas      []*PreguntaInput       `protobuf:"bytes,6,rep,name=preguntas,proto3" json:"preguntas,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// 0 = no cambiar la mínima actual del examen.
+	CalificacionMinima float64 `protobuf:"fixed64,7,opt,name=calificacion_minima,json=calificacionMinima,proto3" json:"calificacion_minima,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *UpdateExamenRequest) Reset() {
@@ -403,6 +414,13 @@ func (x *UpdateExamenRequest) GetPreguntas() []*PreguntaInput {
 		return x.Preguntas
 	}
 	return nil
+}
+
+func (x *UpdateExamenRequest) GetCalificacionMinima() float64 {
+	if x != nil {
+		return x.CalificacionMinima
+	}
+	return 0
 }
 
 type PreguntaInput struct {
@@ -736,8 +754,10 @@ type ExamenResponse struct {
 	Preguntas      []*Pregunta            `protobuf:"bytes,7,rep,name=preguntas,proto3" json:"preguntas,omitempty"`
 	YaRespondido   bool                   `protobuf:"varint,8,opt,name=ya_respondido,json=yaRespondido,proto3" json:"ya_respondido,omitempty"`
 	Porcentaje     float64                `protobuf:"fixed64,9,opt,name=porcentaje,proto3" json:"porcentaje,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// Porcentaje mínimo para aprobar este examen (por defecto 80).
+	CalificacionMinima float64 `protobuf:"fixed64,10,opt,name=calificacion_minima,json=calificacionMinima,proto3" json:"calificacion_minima,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *ExamenResponse) Reset() {
@@ -829,6 +849,13 @@ func (x *ExamenResponse) GetYaRespondido() bool {
 func (x *ExamenResponse) GetPorcentaje() float64 {
 	if x != nil {
 		return x.Porcentaje
+	}
+	return 0
+}
+
+func (x *ExamenResponse) GetCalificacionMinima() float64 {
+	if x != nil {
+		return x.CalificacionMinima
 	}
 	return 0
 }
@@ -1033,12 +1060,17 @@ func (x *ListExamenesResponse) GetExamenes() []*ExamenResponse {
 }
 
 type ResultadoResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	ExamenId      string                 `protobuf:"bytes,1,opt,name=examen_id,json=examenId,proto3" json:"examen_id,omitempty"`
-	Titulo        string                 `protobuf:"bytes,2,opt,name=titulo,proto3" json:"titulo,omitempty"`
-	Puntaje       float64                `protobuf:"fixed64,3,opt,name=puntaje,proto3" json:"puntaje,omitempty"`
-	PuntajeMax    float64                `protobuf:"fixed64,4,opt,name=puntaje_max,json=puntajeMax,proto3" json:"puntaje_max,omitempty"`
-	Porcentaje    float64                `protobuf:"fixed64,5,opt,name=porcentaje,proto3" json:"porcentaje,omitempty"`
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	ExamenId   string                 `protobuf:"bytes,1,opt,name=examen_id,json=examenId,proto3" json:"examen_id,omitempty"`
+	Titulo     string                 `protobuf:"bytes,2,opt,name=titulo,proto3" json:"titulo,omitempty"`
+	Puntaje    float64                `protobuf:"fixed64,3,opt,name=puntaje,proto3" json:"puntaje,omitempty"`
+	PuntajeMax float64                `protobuf:"fixed64,4,opt,name=puntaje_max,json=puntajeMax,proto3" json:"puntaje_max,omitempty"`
+	Porcentaje float64                `protobuf:"fixed64,5,opt,name=porcentaje,proto3" json:"porcentaje,omitempty"`
+	Aprobado   bool                   `protobuf:"varint,6,opt,name=aprobado,proto3" json:"aprobado,omitempty"`
+	// La mínima con la que se evaluó ESTE intento.
+	CalificacionMinima float64 `protobuf:"fixed64,7,opt,name=calificacion_minima,json=calificacionMinima,proto3" json:"calificacion_minima,omitempty"`
+	// Número de intento del alumno en este examen (1, 2, 3…).
+	Intento       int32 `protobuf:"varint,8,opt,name=intento,proto3" json:"intento,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1104,6 +1136,27 @@ func (x *ResultadoResponse) GetPuntajeMax() float64 {
 func (x *ResultadoResponse) GetPorcentaje() float64 {
 	if x != nil {
 		return x.Porcentaje
+	}
+	return 0
+}
+
+func (x *ResultadoResponse) GetAprobado() bool {
+	if x != nil {
+		return x.Aprobado
+	}
+	return false
+}
+
+func (x *ResultadoResponse) GetCalificacionMinima() float64 {
+	if x != nil {
+		return x.CalificacionMinima
+	}
+	return 0
+}
+
+func (x *ResultadoResponse) GetIntento() int32 {
+	if x != nil {
+		return x.Intento
 	}
 	return 0
 }
@@ -1364,6 +1417,325 @@ func (x *RespuestasResponse) GetPorcentaje() float64 {
 	return 0
 }
 
+type Intento struct {
+	state              protoimpl.MessageState `protogen:"open.v1"`
+	Numero             int32                  `protobuf:"varint,1,opt,name=numero,proto3" json:"numero,omitempty"`
+	Puntaje            float64                `protobuf:"fixed64,2,opt,name=puntaje,proto3" json:"puntaje,omitempty"`
+	PuntajeMax         float64                `protobuf:"fixed64,3,opt,name=puntaje_max,json=puntajeMax,proto3" json:"puntaje_max,omitempty"`
+	Porcentaje         float64                `protobuf:"fixed64,4,opt,name=porcentaje,proto3" json:"porcentaje,omitempty"`
+	CalificacionMinima float64                `protobuf:"fixed64,5,opt,name=calificacion_minima,json=calificacionMinima,proto3" json:"calificacion_minima,omitempty"`
+	Aprobado           bool                   `protobuf:"varint,6,opt,name=aprobado,proto3" json:"aprobado,omitempty"`
+	CreatedAt          string                 `protobuf:"bytes,7,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
+}
+
+func (x *Intento) Reset() {
+	*x = Intento{}
+	mi := &file_examenes_examenes_proto_msgTypes[20]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Intento) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Intento) ProtoMessage() {}
+
+func (x *Intento) ProtoReflect() protoreflect.Message {
+	mi := &file_examenes_examenes_proto_msgTypes[20]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Intento.ProtoReflect.Descriptor instead.
+func (*Intento) Descriptor() ([]byte, []int) {
+	return file_examenes_examenes_proto_rawDescGZIP(), []int{20}
+}
+
+func (x *Intento) GetNumero() int32 {
+	if x != nil {
+		return x.Numero
+	}
+	return 0
+}
+
+func (x *Intento) GetPuntaje() float64 {
+	if x != nil {
+		return x.Puntaje
+	}
+	return 0
+}
+
+func (x *Intento) GetPuntajeMax() float64 {
+	if x != nil {
+		return x.PuntajeMax
+	}
+	return 0
+}
+
+func (x *Intento) GetPorcentaje() float64 {
+	if x != nil {
+		return x.Porcentaje
+	}
+	return 0
+}
+
+func (x *Intento) GetCalificacionMinima() float64 {
+	if x != nil {
+		return x.CalificacionMinima
+	}
+	return 0
+}
+
+func (x *Intento) GetAprobado() bool {
+	if x != nil {
+		return x.Aprobado
+	}
+	return false
+}
+
+func (x *Intento) GetCreatedAt() string {
+	if x != nil {
+		return x.CreatedAt
+	}
+	return ""
+}
+
+type IntentosResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Intentos      []*Intento             `protobuf:"bytes,1,rep,name=intentos,proto3" json:"intentos,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *IntentosResponse) Reset() {
+	*x = IntentosResponse{}
+	mi := &file_examenes_examenes_proto_msgTypes[21]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *IntentosResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*IntentosResponse) ProtoMessage() {}
+
+func (x *IntentosResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_examenes_examenes_proto_msgTypes[21]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use IntentosResponse.ProtoReflect.Descriptor instead.
+func (*IntentosResponse) Descriptor() ([]byte, []int) {
+	return file_examenes_examenes_proto_rawDescGZIP(), []int{21}
+}
+
+func (x *IntentosResponse) GetIntentos() []*Intento {
+	if x != nil {
+		return x.Intentos
+	}
+	return nil
+}
+
+type EstadoExamenesRequest struct {
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	CapacitacionId string                 `protobuf:"bytes,1,opt,name=capacitacion_id,json=capacitacionId,proto3" json:"capacitacion_id,omitempty"`
+	UserId         string                 `protobuf:"bytes,2,opt,name=user_id,json=userId,proto3" json:"user_id,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *EstadoExamenesRequest) Reset() {
+	*x = EstadoExamenesRequest{}
+	mi := &file_examenes_examenes_proto_msgTypes[22]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *EstadoExamenesRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*EstadoExamenesRequest) ProtoMessage() {}
+
+func (x *EstadoExamenesRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_examenes_examenes_proto_msgTypes[22]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use EstadoExamenesRequest.ProtoReflect.Descriptor instead.
+func (*EstadoExamenesRequest) Descriptor() ([]byte, []int) {
+	return file_examenes_examenes_proto_rawDescGZIP(), []int{22}
+}
+
+func (x *EstadoExamenesRequest) GetCapacitacionId() string {
+	if x != nil {
+		return x.CapacitacionId
+	}
+	return ""
+}
+
+func (x *EstadoExamenesRequest) GetUserId() string {
+	if x != nil {
+		return x.UserId
+	}
+	return ""
+}
+
+// Un examen del curso que el alumno todavía no aprobó.
+type ExamenPendiente struct {
+	state              protoimpl.MessageState `protogen:"open.v1"`
+	ExamenId           string                 `protobuf:"bytes,1,opt,name=examen_id,json=examenId,proto3" json:"examen_id,omitempty"`
+	Titulo             string                 `protobuf:"bytes,2,opt,name=titulo,proto3" json:"titulo,omitempty"`
+	CalificacionMinima float64                `protobuf:"fixed64,3,opt,name=calificacion_minima,json=calificacionMinima,proto3" json:"calificacion_minima,omitempty"`
+	// Porcentaje de su último intento; 0 si no lo ha presentado.
+	Porcentaje    float64 `protobuf:"fixed64,4,opt,name=porcentaje,proto3" json:"porcentaje,omitempty"`
+	Intentos      int32   `protobuf:"varint,5,opt,name=intentos,proto3" json:"intentos,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ExamenPendiente) Reset() {
+	*x = ExamenPendiente{}
+	mi := &file_examenes_examenes_proto_msgTypes[23]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ExamenPendiente) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ExamenPendiente) ProtoMessage() {}
+
+func (x *ExamenPendiente) ProtoReflect() protoreflect.Message {
+	mi := &file_examenes_examenes_proto_msgTypes[23]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ExamenPendiente.ProtoReflect.Descriptor instead.
+func (*ExamenPendiente) Descriptor() ([]byte, []int) {
+	return file_examenes_examenes_proto_rawDescGZIP(), []int{23}
+}
+
+func (x *ExamenPendiente) GetExamenId() string {
+	if x != nil {
+		return x.ExamenId
+	}
+	return ""
+}
+
+func (x *ExamenPendiente) GetTitulo() string {
+	if x != nil {
+		return x.Titulo
+	}
+	return ""
+}
+
+func (x *ExamenPendiente) GetCalificacionMinima() float64 {
+	if x != nil {
+		return x.CalificacionMinima
+	}
+	return 0
+}
+
+func (x *ExamenPendiente) GetPorcentaje() float64 {
+	if x != nil {
+		return x.Porcentaje
+	}
+	return 0
+}
+
+func (x *ExamenPendiente) GetIntentos() int32 {
+	if x != nil {
+		return x.Intentos
+	}
+	return 0
+}
+
+type EstadoExamenesResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Exámenes del curso que cuentan (con al menos una pregunta).
+	Total         int32              `protobuf:"varint,1,opt,name=total,proto3" json:"total,omitempty"`
+	Pendientes    []*ExamenPendiente `protobuf:"bytes,2,rep,name=pendientes,proto3" json:"pendientes,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *EstadoExamenesResponse) Reset() {
+	*x = EstadoExamenesResponse{}
+	mi := &file_examenes_examenes_proto_msgTypes[24]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *EstadoExamenesResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*EstadoExamenesResponse) ProtoMessage() {}
+
+func (x *EstadoExamenesResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_examenes_examenes_proto_msgTypes[24]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use EstadoExamenesResponse.ProtoReflect.Descriptor instead.
+func (*EstadoExamenesResponse) Descriptor() ([]byte, []int) {
+	return file_examenes_examenes_proto_rawDescGZIP(), []int{24}
+}
+
+func (x *EstadoExamenesResponse) GetTotal() int32 {
+	if x != nil {
+		return x.Total
+	}
+	return 0
+}
+
+func (x *EstadoExamenesResponse) GetPendientes() []*ExamenPendiente {
+	if x != nil {
+		return x.Pendientes
+	}
+	return nil
+}
+
 type EmptyResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -1372,7 +1744,7 @@ type EmptyResponse struct {
 
 func (x *EmptyResponse) Reset() {
 	*x = EmptyResponse{}
-	mi := &file_examenes_examenes_proto_msgTypes[20]
+	mi := &file_examenes_examenes_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1384,7 +1756,7 @@ func (x *EmptyResponse) String() string {
 func (*EmptyResponse) ProtoMessage() {}
 
 func (x *EmptyResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_examenes_examenes_proto_msgTypes[20]
+	mi := &file_examenes_examenes_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1397,7 +1769,7 @@ func (x *EmptyResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EmptyResponse.ProtoReflect.Descriptor instead.
 func (*EmptyResponse) Descriptor() ([]byte, []int) {
-	return file_examenes_examenes_proto_rawDescGZIP(), []int{20}
+	return file_examenes_examenes_proto_rawDescGZIP(), []int{25}
 }
 
 var File_examenes_examenes_proto protoreflect.FileDescriptor
@@ -1415,20 +1787,22 @@ const file_examenes_examenes_proto_rawDesc = "" +
 	"\x10capacitacion_ids\x18\x03 \x03(\tR\x0fcapacitacionIds\"I\n" +
 	"\x11ExamenUserRequest\x12\x1b\n" +
 	"\texamen_id\x18\x01 \x01(\tR\bexamenId\x12\x17\n" +
-	"\auser_id\x18\x02 \x01(\tR\x06userId\"\xc6\x01\n" +
+	"\auser_id\x18\x02 \x01(\tR\x06userId\"\xf7\x01\n" +
 	"\x13CreateExamenRequest\x12\x17\n" +
 	"\auser_id\x18\x01 \x01(\tR\x06userId\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12 \n" +
 	"\vdescription\x18\x03 \x01(\tR\vdescription\x12'\n" +
 	"\x0fcapacitacion_id\x18\x04 \x01(\tR\x0ecapacitacionId\x125\n" +
-	"\tpreguntas\x18\x05 \x03(\v2\x17.examenes.PreguntaInputR\tpreguntas\"\xe3\x01\n" +
+	"\tpreguntas\x18\x05 \x03(\v2\x17.examenes.PreguntaInputR\tpreguntas\x12/\n" +
+	"\x13calificacion_minima\x18\x06 \x01(\x01R\x12calificacionMinima\"\x94\x02\n" +
 	"\x13UpdateExamenRequest\x12\x1b\n" +
 	"\texamen_id\x18\x01 \x01(\tR\bexamenId\x12\x17\n" +
 	"\auser_id\x18\x02 \x01(\tR\x06userId\x12\x14\n" +
 	"\x05title\x18\x03 \x01(\tR\x05title\x12 \n" +
 	"\vdescription\x18\x04 \x01(\tR\vdescription\x12'\n" +
 	"\x0fcapacitacion_id\x18\x05 \x01(\tR\x0ecapacitacionId\x125\n" +
-	"\tpreguntas\x18\x06 \x03(\v2\x17.examenes.PreguntaInputR\tpreguntas\"\xa8\x01\n" +
+	"\tpreguntas\x18\x06 \x03(\v2\x17.examenes.PreguntaInputR\tpreguntas\x12/\n" +
+	"\x13calificacion_minima\x18\a \x01(\x01R\x12calificacionMinima\"\xa8\x01\n" +
 	"\rPreguntaInput\x12\x14\n" +
 	"\x05texto\x18\x01 \x01(\tR\x05texto\x12\x12\n" +
 	"\x04tipo\x18\x02 \x01(\tR\x04tipo\x12\x14\n" +
@@ -1454,7 +1828,7 @@ const file_examenes_examenes_proto_rawDesc = "" +
 	"\x0frespuesta_texto\x18\x03 \x01(\tR\x0erespuestaTexto\"P\n" +
 	"\x18RespuestasUsuarioRequest\x12\x1b\n" +
 	"\texamen_id\x18\x01 \x01(\tR\bexamenId\x12\x17\n" +
-	"\auser_id\x18\x02 \x01(\tR\x06userId\"\xbc\x02\n" +
+	"\auser_id\x18\x02 \x01(\tR\x06userId\"\xed\x02\n" +
 	"\x0eExamenResponse\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12 \n" +
@@ -1467,7 +1841,9 @@ const file_examenes_examenes_proto_rawDesc = "" +
 	"\rya_respondido\x18\b \x01(\bR\fyaRespondido\x12\x1e\n" +
 	"\n" +
 	"porcentaje\x18\t \x01(\x01R\n" +
-	"porcentaje\"\xbe\x01\n" +
+	"porcentaje\x12/\n" +
+	"\x13calificacion_minima\x18\n" +
+	" \x01(\x01R\x12calificacionMinima\"\xbe\x01\n" +
 	"\bPregunta\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05texto\x18\x02 \x01(\tR\x05texto\x12\x12\n" +
@@ -1484,7 +1860,7 @@ const file_examenes_examenes_proto_rawDesc = "" +
 	"\ves_correcta\x18\x03 \x01(\bR\n" +
 	"esCorrecta\"L\n" +
 	"\x14ListExamenesResponse\x124\n" +
-	"\bexamenes\x18\x01 \x03(\v2\x18.examenes.ExamenResponseR\bexamenes\"\xa3\x01\n" +
+	"\bexamenes\x18\x01 \x03(\v2\x18.examenes.ExamenResponseR\bexamenes\"\x8a\x02\n" +
 	"\x11ResultadoResponse\x12\x1b\n" +
 	"\texamen_id\x18\x01 \x01(\tR\bexamenId\x12\x16\n" +
 	"\x06titulo\x18\x02 \x01(\tR\x06titulo\x12\x18\n" +
@@ -1493,7 +1869,10 @@ const file_examenes_examenes_proto_rawDesc = "" +
 	"puntajeMax\x12\x1e\n" +
 	"\n" +
 	"porcentaje\x18\x05 \x01(\x01R\n" +
-	"porcentaje\"\xa5\x01\n" +
+	"porcentaje\x12\x1a\n" +
+	"\baprobado\x18\x06 \x01(\bR\baprobado\x12/\n" +
+	"\x13calificacion_minima\x18\a \x01(\x01R\x12calificacionMinima\x12\x18\n" +
+	"\aintento\x18\b \x01(\x05R\aintento\"\xa5\x01\n" +
 	"\x10ResultadoUsuario\x12\x17\n" +
 	"\auser_id\x18\x01 \x01(\tR\x06userId\x12\x1b\n" +
 	"\tuser_name\x18\x02 \x01(\tR\buserName\x12\x18\n" +
@@ -1521,8 +1900,38 @@ const file_examenes_examenes_proto_rawDesc = "" +
 	"\apuntaje\x18\x02 \x01(\x01R\apuntaje\x12\x1e\n" +
 	"\n" +
 	"porcentaje\x18\x03 \x01(\x01R\n" +
-	"porcentaje\"\x0f\n" +
-	"\rEmptyResponse2\x92\b\n" +
+	"porcentaje\"\xe8\x01\n" +
+	"\aIntento\x12\x16\n" +
+	"\x06numero\x18\x01 \x01(\x05R\x06numero\x12\x18\n" +
+	"\apuntaje\x18\x02 \x01(\x01R\apuntaje\x12\x1f\n" +
+	"\vpuntaje_max\x18\x03 \x01(\x01R\n" +
+	"puntajeMax\x12\x1e\n" +
+	"\n" +
+	"porcentaje\x18\x04 \x01(\x01R\n" +
+	"porcentaje\x12/\n" +
+	"\x13calificacion_minima\x18\x05 \x01(\x01R\x12calificacionMinima\x12\x1a\n" +
+	"\baprobado\x18\x06 \x01(\bR\baprobado\x12\x1d\n" +
+	"\n" +
+	"created_at\x18\a \x01(\tR\tcreatedAt\"A\n" +
+	"\x10IntentosResponse\x12-\n" +
+	"\bintentos\x18\x01 \x03(\v2\x11.examenes.IntentoR\bintentos\"Y\n" +
+	"\x15EstadoExamenesRequest\x12'\n" +
+	"\x0fcapacitacion_id\x18\x01 \x01(\tR\x0ecapacitacionId\x12\x17\n" +
+	"\auser_id\x18\x02 \x01(\tR\x06userId\"\xb3\x01\n" +
+	"\x0fExamenPendiente\x12\x1b\n" +
+	"\texamen_id\x18\x01 \x01(\tR\bexamenId\x12\x16\n" +
+	"\x06titulo\x18\x02 \x01(\tR\x06titulo\x12/\n" +
+	"\x13calificacion_minima\x18\x03 \x01(\x01R\x12calificacionMinima\x12\x1e\n" +
+	"\n" +
+	"porcentaje\x18\x04 \x01(\x01R\n" +
+	"porcentaje\x12\x1a\n" +
+	"\bintentos\x18\x05 \x01(\x05R\bintentos\"i\n" +
+	"\x16EstadoExamenesResponse\x12\x14\n" +
+	"\x05total\x18\x01 \x01(\x05R\x05total\x129\n" +
+	"\n" +
+	"pendientes\x18\x02 \x03(\v2\x19.examenes.ExamenPendienteR\n" +
+	"pendientes\"\x0f\n" +
+	"\rEmptyResponse2\xc5\t\n" +
 	"\x0fExamenesService\x12H\n" +
 	"\x0fListMisExamenes\x12\x15.examenes.UserRequest\x1a\x1e.examenes.ListExamenesResponse\x12B\n" +
 	"\tGetExamen\x12\x1b.examenes.ExamenUserRequest\x1a\x18.examenes.ExamenResponse\x12D\n" +
@@ -1533,7 +1942,9 @@ const file_examenes_examenes_proto_rawDesc = "" +
 	"\x16InstructorUpdateExamen\x12\x1d.examenes.UpdateExamenRequest\x1a\x18.examenes.ExamenResponse\x12J\n" +
 	"\x16InstructorDeleteExamen\x12\x17.examenes.ExamenRequest\x1a\x17.examenes.EmptyResponse\x12T\n" +
 	"\x17InstructorGetResultados\x12\x17.examenes.ExamenRequest\x1a .examenes.ListResultadosResponse\x12b\n" +
-	"\x1eInstructorGetRespuestasUsuario\x12\".examenes.RespuestasUsuarioRequest\x1a\x1c.examenes.RespuestasResponse\x12K\n" +
+	"\x1eInstructorGetRespuestasUsuario\x12\".examenes.RespuestasUsuarioRequest\x1a\x1c.examenes.RespuestasResponse\x12W\n" +
+	"\x15InstructorGetIntentos\x12\".examenes.RespuestasUsuarioRequest\x1a\x1a.examenes.IntentosResponse\x12X\n" +
+	"\x13EstadoExamenesCurso\x12\x1f.examenes.EstadoExamenesRequest\x1a .examenes.EstadoExamenesResponse\x12K\n" +
 	"\x11AdminListExamenes\x12\x16.examenes.EmptyRequest\x1a\x1e.examenes.ListExamenesResponse\x12L\n" +
 	"\x11AdminCreateExamen\x12\x1d.examenes.CreateExamenRequest\x1a\x18.examenes.ExamenResponse\x12E\n" +
 	"\x11AdminDeleteExamen\x12\x17.examenes.ExamenRequest\x1a\x17.examenes.EmptyResponseB#Z!Prueba-Go/gen/examenes;examenespbb\x06proto3"
@@ -1550,7 +1961,7 @@ func file_examenes_examenes_proto_rawDescGZIP() []byte {
 	return file_examenes_examenes_proto_rawDescData
 }
 
-var file_examenes_examenes_proto_msgTypes = make([]protoimpl.MessageInfo, 21)
+var file_examenes_examenes_proto_msgTypes = make([]protoimpl.MessageInfo, 26)
 var file_examenes_examenes_proto_goTypes = []any{
 	(*EmptyRequest)(nil),             // 0: examenes.EmptyRequest
 	(*UserRequest)(nil),              // 1: examenes.UserRequest
@@ -1572,7 +1983,12 @@ var file_examenes_examenes_proto_goTypes = []any{
 	(*ListResultadosResponse)(nil),   // 17: examenes.ListResultadosResponse
 	(*RespuestaDetalle)(nil),         // 18: examenes.RespuestaDetalle
 	(*RespuestasResponse)(nil),       // 19: examenes.RespuestasResponse
-	(*EmptyResponse)(nil),            // 20: examenes.EmptyResponse
+	(*Intento)(nil),                  // 20: examenes.Intento
+	(*IntentosResponse)(nil),         // 21: examenes.IntentosResponse
+	(*EstadoExamenesRequest)(nil),    // 22: examenes.EstadoExamenesRequest
+	(*ExamenPendiente)(nil),          // 23: examenes.ExamenPendiente
+	(*EstadoExamenesResponse)(nil),   // 24: examenes.EstadoExamenesResponse
+	(*EmptyResponse)(nil),            // 25: examenes.EmptyResponse
 }
 var file_examenes_examenes_proto_depIdxs = []int32{
 	6,  // 0: examenes.CreateExamenRequest.preguntas:type_name -> examenes.PreguntaInput
@@ -1584,37 +2000,43 @@ var file_examenes_examenes_proto_depIdxs = []int32{
 	11, // 6: examenes.ListExamenesResponse.examenes:type_name -> examenes.ExamenResponse
 	16, // 7: examenes.ListResultadosResponse.resultados:type_name -> examenes.ResultadoUsuario
 	18, // 8: examenes.RespuestasResponse.respuestas:type_name -> examenes.RespuestaDetalle
-	1,  // 9: examenes.ExamenesService.ListMisExamenes:input_type -> examenes.UserRequest
-	3,  // 10: examenes.ExamenesService.GetExamen:input_type -> examenes.ExamenUserRequest
-	8,  // 11: examenes.ExamenesService.SubmitExamen:input_type -> examenes.SubmitRequest
-	1,  // 12: examenes.ExamenesService.InstructorListExamenes:input_type -> examenes.UserRequest
-	4,  // 13: examenes.ExamenesService.InstructorCreateExamen:input_type -> examenes.CreateExamenRequest
-	3,  // 14: examenes.ExamenesService.InstructorGetExamen:input_type -> examenes.ExamenUserRequest
-	5,  // 15: examenes.ExamenesService.InstructorUpdateExamen:input_type -> examenes.UpdateExamenRequest
-	2,  // 16: examenes.ExamenesService.InstructorDeleteExamen:input_type -> examenes.ExamenRequest
-	2,  // 17: examenes.ExamenesService.InstructorGetResultados:input_type -> examenes.ExamenRequest
-	10, // 18: examenes.ExamenesService.InstructorGetRespuestasUsuario:input_type -> examenes.RespuestasUsuarioRequest
-	0,  // 19: examenes.ExamenesService.AdminListExamenes:input_type -> examenes.EmptyRequest
-	4,  // 20: examenes.ExamenesService.AdminCreateExamen:input_type -> examenes.CreateExamenRequest
-	2,  // 21: examenes.ExamenesService.AdminDeleteExamen:input_type -> examenes.ExamenRequest
-	14, // 22: examenes.ExamenesService.ListMisExamenes:output_type -> examenes.ListExamenesResponse
-	11, // 23: examenes.ExamenesService.GetExamen:output_type -> examenes.ExamenResponse
-	15, // 24: examenes.ExamenesService.SubmitExamen:output_type -> examenes.ResultadoResponse
-	14, // 25: examenes.ExamenesService.InstructorListExamenes:output_type -> examenes.ListExamenesResponse
-	11, // 26: examenes.ExamenesService.InstructorCreateExamen:output_type -> examenes.ExamenResponse
-	11, // 27: examenes.ExamenesService.InstructorGetExamen:output_type -> examenes.ExamenResponse
-	11, // 28: examenes.ExamenesService.InstructorUpdateExamen:output_type -> examenes.ExamenResponse
-	20, // 29: examenes.ExamenesService.InstructorDeleteExamen:output_type -> examenes.EmptyResponse
-	17, // 30: examenes.ExamenesService.InstructorGetResultados:output_type -> examenes.ListResultadosResponse
-	19, // 31: examenes.ExamenesService.InstructorGetRespuestasUsuario:output_type -> examenes.RespuestasResponse
-	14, // 32: examenes.ExamenesService.AdminListExamenes:output_type -> examenes.ListExamenesResponse
-	11, // 33: examenes.ExamenesService.AdminCreateExamen:output_type -> examenes.ExamenResponse
-	20, // 34: examenes.ExamenesService.AdminDeleteExamen:output_type -> examenes.EmptyResponse
-	22, // [22:35] is the sub-list for method output_type
-	9,  // [9:22] is the sub-list for method input_type
-	9,  // [9:9] is the sub-list for extension type_name
-	9,  // [9:9] is the sub-list for extension extendee
-	0,  // [0:9] is the sub-list for field type_name
+	20, // 9: examenes.IntentosResponse.intentos:type_name -> examenes.Intento
+	23, // 10: examenes.EstadoExamenesResponse.pendientes:type_name -> examenes.ExamenPendiente
+	1,  // 11: examenes.ExamenesService.ListMisExamenes:input_type -> examenes.UserRequest
+	3,  // 12: examenes.ExamenesService.GetExamen:input_type -> examenes.ExamenUserRequest
+	8,  // 13: examenes.ExamenesService.SubmitExamen:input_type -> examenes.SubmitRequest
+	1,  // 14: examenes.ExamenesService.InstructorListExamenes:input_type -> examenes.UserRequest
+	4,  // 15: examenes.ExamenesService.InstructorCreateExamen:input_type -> examenes.CreateExamenRequest
+	3,  // 16: examenes.ExamenesService.InstructorGetExamen:input_type -> examenes.ExamenUserRequest
+	5,  // 17: examenes.ExamenesService.InstructorUpdateExamen:input_type -> examenes.UpdateExamenRequest
+	2,  // 18: examenes.ExamenesService.InstructorDeleteExamen:input_type -> examenes.ExamenRequest
+	2,  // 19: examenes.ExamenesService.InstructorGetResultados:input_type -> examenes.ExamenRequest
+	10, // 20: examenes.ExamenesService.InstructorGetRespuestasUsuario:input_type -> examenes.RespuestasUsuarioRequest
+	10, // 21: examenes.ExamenesService.InstructorGetIntentos:input_type -> examenes.RespuestasUsuarioRequest
+	22, // 22: examenes.ExamenesService.EstadoExamenesCurso:input_type -> examenes.EstadoExamenesRequest
+	0,  // 23: examenes.ExamenesService.AdminListExamenes:input_type -> examenes.EmptyRequest
+	4,  // 24: examenes.ExamenesService.AdminCreateExamen:input_type -> examenes.CreateExamenRequest
+	2,  // 25: examenes.ExamenesService.AdminDeleteExamen:input_type -> examenes.ExamenRequest
+	14, // 26: examenes.ExamenesService.ListMisExamenes:output_type -> examenes.ListExamenesResponse
+	11, // 27: examenes.ExamenesService.GetExamen:output_type -> examenes.ExamenResponse
+	15, // 28: examenes.ExamenesService.SubmitExamen:output_type -> examenes.ResultadoResponse
+	14, // 29: examenes.ExamenesService.InstructorListExamenes:output_type -> examenes.ListExamenesResponse
+	11, // 30: examenes.ExamenesService.InstructorCreateExamen:output_type -> examenes.ExamenResponse
+	11, // 31: examenes.ExamenesService.InstructorGetExamen:output_type -> examenes.ExamenResponse
+	11, // 32: examenes.ExamenesService.InstructorUpdateExamen:output_type -> examenes.ExamenResponse
+	25, // 33: examenes.ExamenesService.InstructorDeleteExamen:output_type -> examenes.EmptyResponse
+	17, // 34: examenes.ExamenesService.InstructorGetResultados:output_type -> examenes.ListResultadosResponse
+	19, // 35: examenes.ExamenesService.InstructorGetRespuestasUsuario:output_type -> examenes.RespuestasResponse
+	21, // 36: examenes.ExamenesService.InstructorGetIntentos:output_type -> examenes.IntentosResponse
+	24, // 37: examenes.ExamenesService.EstadoExamenesCurso:output_type -> examenes.EstadoExamenesResponse
+	14, // 38: examenes.ExamenesService.AdminListExamenes:output_type -> examenes.ListExamenesResponse
+	11, // 39: examenes.ExamenesService.AdminCreateExamen:output_type -> examenes.ExamenResponse
+	25, // 40: examenes.ExamenesService.AdminDeleteExamen:output_type -> examenes.EmptyResponse
+	26, // [26:41] is the sub-list for method output_type
+	11, // [11:26] is the sub-list for method input_type
+	11, // [11:11] is the sub-list for extension type_name
+	11, // [11:11] is the sub-list for extension extendee
+	0,  // [0:11] is the sub-list for field type_name
 }
 
 func init() { file_examenes_examenes_proto_init() }
@@ -1628,7 +2050,7 @@ func file_examenes_examenes_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_examenes_examenes_proto_rawDesc), len(file_examenes_examenes_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   21,
+			NumMessages:   26,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

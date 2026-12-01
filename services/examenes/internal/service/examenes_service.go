@@ -31,6 +31,15 @@ func (s *ExamenesService) buildExamenResponse(ctx context.Context, e *repository
 	if e.CapacitacionID != nil {
 		r.CapacitacionId = *e.CapacitacionID
 	}
+	// La mínima viaja con el examen para que el alumno vea CUÁNTO necesita antes
+	// de empezar, y para que ningún cliente tenga que suponer un 80% fijo. Si la
+	// consulta falla se muestra la de por defecto: es solo informativa, quien
+	// decide si aprueba es SubmitRespuestas.
+	if minima, err := s.repo.CalificacionMinima(ctx, e.ID); err == nil {
+		r.CalificacionMinima = minima
+	} else {
+		r.CalificacionMinima = 80
+	}
 	preguntas, err := s.repo.GetPreguntas(ctx, e.ID)
 	if err != nil {
 		return nil, err
@@ -192,6 +201,22 @@ func (s *ExamenesService) InstructorGetResultados(ctx context.Context, examenID,
 
 func (s *ExamenesService) InstructorGetRespuestasUsuario(ctx context.Context, examenID, userID string) (*examenespb.RespuestasResponse, error) {
 	return s.repo.GetRespuestasUsuario(ctx, examenID, userID)
+}
+
+// InstructorGetIntentos devuelve el historial de envíos de un alumno. La
+// autorización de quién puede pedirlo la resuelve el gateway, igual que en
+// InstructorGetRespuestasUsuario.
+func (s *ExamenesService) InstructorGetIntentos(ctx context.Context, examenID, userID string) (*examenespb.IntentosResponse, error) {
+	intentos, err := s.repo.GetIntentos(ctx, examenID, userID)
+	if err != nil {
+		return nil, err
+	}
+	return &examenespb.IntentosResponse{Intentos: intentos}, nil
+}
+
+// EstadoExamenesCurso lista los exámenes del curso que el alumno aún no aprueba.
+func (s *ExamenesService) EstadoExamenesCurso(ctx context.Context, capacitacionID, userID string) (*examenespb.EstadoExamenesResponse, error) {
+	return s.repo.EstadoExamenesCurso(ctx, capacitacionID, userID)
 }
 
 // ── Admin ─────────────────────────────────────────────────────────────────────

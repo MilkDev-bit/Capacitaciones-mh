@@ -5,7 +5,6 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
-	"time"
 
 	"Prueba-Go/gateway/internal/clients"
 	"Prueba-Go/gateway/internal/middleware"
@@ -278,22 +277,6 @@ func (h *LeccionesHandler) MarcarLeccionCompleta(ctx *gin.Context) {
 // vive en cursos-service (tabla dc3_avisos), así que el representante recibe un
 // solo correo por licencia y curso aunque terminen veinte participantes.
 func (h *LeccionesHandler) avisarSiCursoCompletado(cursoID, userID string) {
-	bg, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-
-	lecciones, err := h.c.Lecciones.GetLeccionesConProgreso(bg, &leccionespb.CursoUserRequest{
-		CursoId: cursoID,
-		UserId:  userID,
-	})
-	if err != nil || lecciones == nil || len(lecciones.Lecciones) == 0 {
-		return
-	}
-	for _, l := range lecciones.Lecciones {
-		if !l.Completada {
-			return
-		}
-	}
-
 	// La constancia se emite aquí mismo, a nombre del alumno que terminó.
 	//
 	// Antes esto mandaba un correo al representante de la licencia para que
@@ -302,12 +285,11 @@ func (h *LeccionesHandler) avisarSiCursoCompletado(cursoID, userID string) {
 	// la capacitación y los del trabajador el propio alumno. Si falta algo, la
 	// emisión queda pendiente sin hacer ruido y el alumno ve el formulario la
 	// próxima vez que abra el curso.
-	perfil, err := h.c.Usuarios.GetPublicPerfil(bg, &usuariospb.UserIDRequest{UserId: userID})
-	if err != nil || perfil == nil {
-		slog.Warn("DC-3: sin perfil del alumno", "user_id", userID, "error", err)
-		return
-	}
-	h.dc3.EmitirEnSegundoPlano(userID, cursoID, perfil.Name)
+	//
+	// La lógica vive en DC3Handler.EmitirSiCursoCompleto porque también la usa el
+	// envío de exámenes: terminar las lecciones y aprobar el examen son las dos
+	// mitades de la misma condición.
+	h.dc3.EmitirSiCursoCompleto(cursoID, userID)
 }
 
 // POST /api/lecciones/:leccion_id/progreso-video

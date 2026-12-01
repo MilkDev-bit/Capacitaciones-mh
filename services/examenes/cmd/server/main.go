@@ -143,6 +143,30 @@ func runMigrations(db *sqlx.DB) error {
 		// Columnas que pueden faltar en BDs existentes
 		`ALTER TABLE examenes ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ`,
 		`ALTER TABLE respuestas_examen ADD COLUMN IF NOT EXISTS user_name TEXT NOT NULL DEFAULT ''`,
+
+		// Porcentaje mínimo para aprobar, por examen. El 80 es el valor que estuvo
+		// fijo en el código, así que los exámenes ya creados no cambian.
+		`ALTER TABLE examenes ADD COLUMN IF NOT EXISTS calificacion_minima NUMERIC(5,2) NOT NULL DEFAULT 80`,
+
+		// Historial de intentos. `respuestas_examen` solo guarda el último, así
+		// que sin esta tabla se pierde cuántas veces se presentó y cómo evolucionó.
+		// No hay historial de los intentos anteriores a esta migración.
+		`CREATE TABLE IF NOT EXISTS intentos_examen (
+			id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+			examen_id   UUID NOT NULL REFERENCES examenes(id) ON DELETE CASCADE,
+			user_id     UUID NOT NULL,
+			user_name   TEXT NOT NULL DEFAULT '',
+			numero      INT  NOT NULL,
+			puntaje     NUMERIC(8,2) NOT NULL DEFAULT 0,
+			puntaje_max NUMERIC(8,2) NOT NULL DEFAULT 0,
+			porcentaje  NUMERIC(6,2) NOT NULL DEFAULT 0,
+			minima      NUMERIC(5,2) NOT NULL DEFAULT 80,
+			aprobado    BOOLEAN NOT NULL DEFAULT false,
+			respuestas  JSONB NOT NULL DEFAULT '[]'::jsonb,
+			created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+			UNIQUE(examen_id, user_id, numero)
+		)`,
+		`CREATE INDEX IF NOT EXISTS idx_intentos_examen_alumno ON intentos_examen(examen_id, user_id)`,
 	}
 	for _, s := range stmts {
 		if _, err := db.Exec(s); err != nil {

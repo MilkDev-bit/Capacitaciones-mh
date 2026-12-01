@@ -66,6 +66,12 @@ type ExamenesRepository interface {
 	SubmitRespuestas(ctx context.Context, examenID, userID string, respuestas []*examenespb.RespuestaInput) (*examenespb.ResultadoResponse, error)
 	GetResultados(ctx context.Context, examenID string) ([]*ResultadoRow, error)
 	GetRespuestasUsuario(ctx context.Context, examenID, userID string) (*examenespb.RespuestasResponse, error)
+	// CalificacionMinima es el porcentaje que hay que sacar para aprobar.
+	CalificacionMinima(ctx context.Context, examenID string) (float64, error)
+	// GetIntentos es el historial de envíos de un alumno en un examen.
+	GetIntentos(ctx context.Context, examenID, userID string) ([]*examenespb.Intento, error)
+	// EstadoExamenesCurso lista los exámenes de un curso que el alumno no ha aprobado.
+	EstadoExamenesCurso(ctx context.Context, capacitacionID, userID string) (*examenespb.EstadoExamenesResponse, error)
 	// PuedeVerExamen autoriza la lectura de resultados: dueño del examen, o
 	// revisor del curso al que está enlazado.
 	PuedeVerExamen(ctx context.Context, examenID, userID string, cursosRevisables []string) (bool, error)
@@ -265,9 +271,9 @@ func (r *postgresExamenesRepository) Create(ctx context.Context, req *examenespb
 
 	var examenID string
 	if err := tx.QueryRowContext(ctx,
-		`INSERT INTO examenes(title,description,instructor_id,capacitacion_id)
-		 VALUES($1,$2,$3,$4) RETURNING id`,
-		req.Title, req.Description, instructorID, capID,
+		`INSERT INTO examenes(title,description,instructor_id,capacitacion_id,calificacion_minima)
+		 VALUES($1,$2,$3,$4,$5::numeric) RETURNING id`,
+		req.Title, req.Description, instructorID, capID, minimaEfectiva(req.CalificacionMinima),
 	).Scan(&examenID); err != nil {
 		return nil, err
 	}
@@ -311,7 +317,17 @@ func (r *postgresExamenesRepository) SubmitRespuestas(ctx context.Context, exame
 		userName = "Estudiante"
 	}
 
-	// Verificar si el usuario ya aprobó este examen con >= 80%
+	// La mínima es del examen, no una constante: la fija el instructor al crearlo
+	// o editarlo (80% si no dice nada).
+	minima, err := r.CalificacionMinima(ctx, examenID)
+	if err != nil {
+		return nil, err
+	}
+
+	// Verificar si el usuario ya aprobó este examen con la mínima vigente.
+	//
+	// Se compara contra la mínima de AHORA: si el instructor la sube después de
+	// que alguien aprobó, esa persona puede volver a presentarlo.
 	var prevPuntaje float64
 	var prevTotal float64
 	_ = r.db.QueryRowContext(ctx, `
@@ -322,8 +338,10 @@ func (r *postgresExamenesRepository) SubmitRespuestas(ctx context.Context, exame
 		  LEFT JOIN opciones o ON o.id = re.opcion_id
 		 WHERE re.examen_id = $1 AND re.user_id = $2
 	`, examenID, userID).Scan(&prevPuntaje, &prevTotal)
-	if prevTotal > 0 && (prevPuntaje/prevTotal*100) >= 80 {
-		return nil, fmt.Errorf("Ya respondiste este examen con una calificación aprobatoria (>= 80%%)")
+	if prevTotal > 0 {
+		if _, yaAprobo := evaluaIntento(prevPuntaje, prevTotal, minima); yaAprobo {
+			return nil, fmt.Errorf("Ya respondiste este examen con una calificación aprobatoria (>= %.0f%%)", minima)
+		}
 	}
 
 	// Obtener preguntas del examen para calcular puntaje.
@@ -379,15 +397,22 @@ func (r *postgresExamenesRepository) SubmitRespuestas(ctx context.Context, exame
 		`INSERT INTO asignaciones_examen(examen_id,user_id) VALUES($1,$2) ON CONFLICT DO NOTHING`,
 		examenID, userID)
 
-	porcentaje := 0.0
-	if puntajeMax > 0 {
-		porcentaje = puntaje / puntajeMax * 100
+	porcentaje, aprobado := evaluaIntento(puntaje, puntajeMax, minima)
+
+	// Cada envío queda en el historial. Si el registro falla no se pierde el
+	// resultado del alumno —sus respuestas ya están guardadas—, pero se avisa.
+	intento, err := r.registrarIntento(ctx, examenID, userID, userName,
+		puntaje, puntajeMax, porcentaje, minima, aprobado, respuestas)
+	if err != nil {
+		log.Printf("[ERROR] SubmitRespuestas: no se pudo registrar el intento examen=%s user=%s: %v",
+			examenID, userID, err)
 	}
 
 	examen, _ := r.FindByID(ctx, examenID)
 	return &examenespb.ResultadoResponse{
 		ExamenId: examenID, Titulo: examen.Title,
 		Puntaje: puntaje, PuntajeMax: puntajeMax, Porcentaje: porcentaje,
+		Aprobado: aprobado, CalificacionMinima: minima, Intento: intento,
 	}, nil
 }
 

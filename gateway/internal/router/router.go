@@ -333,6 +333,7 @@ func New(d Deps) *gin.Engine {
 				inst.DELETE("/examenes/:id", d.ExamenesH.InstructorDeleteExamen)
 				inst.GET("/examenes/:id/resultados", d.ExamenesH.InstructorGetResultados)
 				inst.GET("/examenes/:id/resultados/:user_id", d.ExamenesH.InstructorGetRespuestasUsuario)
+				inst.GET("/examenes/:id/resultados/:user_id/intentos", d.ExamenesH.InstructorGetIntentos)
 			}
 
 			// ── Admin ─────────────────────────────────────────────────────────

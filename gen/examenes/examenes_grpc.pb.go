@@ -29,6 +29,8 @@ const (
 	ExamenesService_InstructorDeleteExamen_FullMethodName         = "/examenes.ExamenesService/InstructorDeleteExamen"
 	ExamenesService_InstructorGetResultados_FullMethodName        = "/examenes.ExamenesService/InstructorGetResultados"
 	ExamenesService_InstructorGetRespuestasUsuario_FullMethodName = "/examenes.ExamenesService/InstructorGetRespuestasUsuario"
+	ExamenesService_InstructorGetIntentos_FullMethodName          = "/examenes.ExamenesService/InstructorGetIntentos"
+	ExamenesService_EstadoExamenesCurso_FullMethodName            = "/examenes.ExamenesService/EstadoExamenesCurso"
 	ExamenesService_AdminListExamenes_FullMethodName              = "/examenes.ExamenesService/AdminListExamenes"
 	ExamenesService_AdminCreateExamen_FullMethodName              = "/examenes.ExamenesService/AdminCreateExamen"
 	ExamenesService_AdminDeleteExamen_FullMethodName              = "/examenes.ExamenesService/AdminDeleteExamen"
@@ -56,6 +58,13 @@ type ExamenesServiceClient interface {
 	InstructorDeleteExamen(ctx context.Context, in *ExamenRequest, opts ...grpc.CallOption) (*EmptyResponse, error)
 	InstructorGetResultados(ctx context.Context, in *ExamenRequest, opts ...grpc.CallOption) (*ListResultadosResponse, error)
 	InstructorGetRespuestasUsuario(ctx context.Context, in *RespuestasUsuarioRequest, opts ...grpc.CallOption) (*RespuestasResponse, error)
+	// Historial de intentos de un alumno en un examen. Cada envío queda registrado:
+	// las respuestas de `respuestas_examen` solo conservan el último.
+	InstructorGetIntentos(ctx context.Context, in *RespuestasUsuarioRequest, opts ...grpc.CallOption) (*IntentosResponse, error)
+	// ── Interno (gateway) ─────────────────────────────────────────────────────
+	// Qué exámenes de un curso le faltan por aprobar a un alumno. El gateway lo
+	// consulta antes de emitir la constancia DC-3.
+	EstadoExamenesCurso(ctx context.Context, in *EstadoExamenesRequest, opts ...grpc.CallOption) (*EstadoExamenesResponse, error)
 	// ── Admin ─────────────────────────────────────────────────────────────────
 	AdminListExamenes(ctx context.Context, in *EmptyRequest, opts ...grpc.CallOption) (*ListExamenesResponse, error)
 	AdminCreateExamen(ctx context.Context, in *CreateExamenRequest, opts ...grpc.CallOption) (*ExamenResponse, error)
@@ -170,6 +179,26 @@ func (c *examenesServiceClient) InstructorGetRespuestasUsuario(ctx context.Conte
 	return out, nil
 }
 
+func (c *examenesServiceClient) InstructorGetIntentos(ctx context.Context, in *RespuestasUsuarioRequest, opts ...grpc.CallOption) (*IntentosResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(IntentosResponse)
+	err := c.cc.Invoke(ctx, ExamenesService_InstructorGetIntentos_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *examenesServiceClient) EstadoExamenesCurso(ctx context.Context, in *EstadoExamenesRequest, opts ...grpc.CallOption) (*EstadoExamenesResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(EstadoExamenesResponse)
+	err := c.cc.Invoke(ctx, ExamenesService_EstadoExamenesCurso_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *examenesServiceClient) AdminListExamenes(ctx context.Context, in *EmptyRequest, opts ...grpc.CallOption) (*ListExamenesResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(ListExamenesResponse)
@@ -222,6 +251,13 @@ type ExamenesServiceServer interface {
 	InstructorDeleteExamen(context.Context, *ExamenRequest) (*EmptyResponse, error)
 	InstructorGetResultados(context.Context, *ExamenRequest) (*ListResultadosResponse, error)
 	InstructorGetRespuestasUsuario(context.Context, *RespuestasUsuarioRequest) (*RespuestasResponse, error)
+	// Historial de intentos de un alumno en un examen. Cada envío queda registrado:
+	// las respuestas de `respuestas_examen` solo conservan el último.
+	InstructorGetIntentos(context.Context, *RespuestasUsuarioRequest) (*IntentosResponse, error)
+	// ── Interno (gateway) ─────────────────────────────────────────────────────
+	// Qué exámenes de un curso le faltan por aprobar a un alumno. El gateway lo
+	// consulta antes de emitir la constancia DC-3.
+	EstadoExamenesCurso(context.Context, *EstadoExamenesRequest) (*EstadoExamenesResponse, error)
 	// ── Admin ─────────────────────────────────────────────────────────────────
 	AdminListExamenes(context.Context, *EmptyRequest) (*ListExamenesResponse, error)
 	AdminCreateExamen(context.Context, *CreateExamenRequest) (*ExamenResponse, error)
@@ -265,6 +301,12 @@ func (UnimplementedExamenesServiceServer) InstructorGetResultados(context.Contex
 }
 func (UnimplementedExamenesServiceServer) InstructorGetRespuestasUsuario(context.Context, *RespuestasUsuarioRequest) (*RespuestasResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method InstructorGetRespuestasUsuario not implemented")
+}
+func (UnimplementedExamenesServiceServer) InstructorGetIntentos(context.Context, *RespuestasUsuarioRequest) (*IntentosResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method InstructorGetIntentos not implemented")
+}
+func (UnimplementedExamenesServiceServer) EstadoExamenesCurso(context.Context, *EstadoExamenesRequest) (*EstadoExamenesResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method EstadoExamenesCurso not implemented")
 }
 func (UnimplementedExamenesServiceServer) AdminListExamenes(context.Context, *EmptyRequest) (*ListExamenesResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method AdminListExamenes not implemented")
@@ -476,6 +518,42 @@ func _ExamenesService_InstructorGetRespuestasUsuario_Handler(srv interface{}, ct
 	return interceptor(ctx, in, info, handler)
 }
 
+func _ExamenesService_InstructorGetIntentos_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(RespuestasUsuarioRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ExamenesServiceServer).InstructorGetIntentos(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ExamenesService_InstructorGetIntentos_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ExamenesServiceServer).InstructorGetIntentos(ctx, req.(*RespuestasUsuarioRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ExamenesService_EstadoExamenesCurso_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(EstadoExamenesRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ExamenesServiceServer).EstadoExamenesCurso(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ExamenesService_EstadoExamenesCurso_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ExamenesServiceServer).EstadoExamenesCurso(ctx, req.(*EstadoExamenesRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _ExamenesService_AdminListExamenes_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(EmptyRequest)
 	if err := dec(in); err != nil {
@@ -576,6 +654,14 @@ var ExamenesService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "InstructorGetRespuestasUsuario",
 			Handler:    _ExamenesService_InstructorGetRespuestasUsuario_Handler,
+		},
+		{
+			MethodName: "InstructorGetIntentos",
+			Handler:    _ExamenesService_InstructorGetIntentos_Handler,
+		},
+		{
+			MethodName: "EstadoExamenesCurso",
+			Handler:    _ExamenesService_EstadoExamenesCurso_Handler,
 		},
 		{
 			MethodName: "AdminListExamenes",

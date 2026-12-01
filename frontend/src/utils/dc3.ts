@@ -103,6 +103,7 @@ export type EstadoDC3 =
   | 'cargando'
   | 'lista'
   | 'faltan-mios'
+  | 'falta-examen'
   | 'falta-empresa'
   | 'sin-emitir'
 
@@ -115,6 +116,11 @@ export type EntradaEstadoDC3 = {
   empresaCompleta: boolean
   /** El alumno pidió volver al formulario para corregir datos ya guardados. */
   editando: boolean
+  /**
+   * Exámenes del curso que el alumno aún no aprueba. Opcional: quien no lo
+   * informa se comporta como antes (sin compuerta de exámenes).
+   */
+  examenesPendientes?: number
 }
 
 /**
@@ -132,6 +138,10 @@ export function estadoDC3(e: EntradaEstadoDC3): EstadoDC3 {
   // justamente el caso que no tenía salida.
   if (e.constanciaUrl && !e.editando) return 'lista'
   if (!e.trabajadorCompleto || e.editando) return 'faltan-mios'
+  // Antes que la empresa: es lo que bloquea de verdad y lo único que depende del
+  // alumno. Los datos propios van primero porque se pueden capturar mientras se
+  // prepara el examen y el formulario no debe esconderse tras él.
+  if ((e.examenesPendientes ?? 0) > 0) return 'falta-examen'
   if (!e.empresaCompleta) return 'falta-empresa'
   return 'sin-emitir'
 }

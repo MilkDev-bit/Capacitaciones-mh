@@ -20,8 +20,8 @@ onMounted(async () => {
 
 const examensFiltrados = computed(() => {
   return examenes.value.filter((e: any) => {
-    if (statusFilter.value === 'pendiente' && (e.bloqueado || (e.ya_respondido && e.porcentaje >= 80))) return false
-    if (statusFilter.value === 'completado' && (!e.ya_respondido || e.porcentaje < 80)) return false
+    if (statusFilter.value === 'pendiente' && (e.bloqueado || aprobo(e))) return false
+    if (statusFilter.value === 'completado' && !aprobo(e)) return false
     if (statusFilter.value === 'bloqueado' && !e.bloqueado) return false
     if (dateFrom.value || dateTo.value) {
       const d = new Date(e.created_at)
@@ -50,6 +50,17 @@ function openInWindow(id: string) {
   )
 }
 
+/**
+ * ¿Aprobó este examen?
+ *
+ * La mínima la fija el instructor por examen (80% si no dice nada) y viaja con
+ * el examen. Antes el 80 estaba escrito en una docena de sitios de esta pantalla
+ * y habría quedado desincronizado con el servidor en cuanto alguien lo cambiara.
+ */
+function aprobo(e: any) {
+  return !!e.ya_respondido && e.porcentaje >= (Number(e.calificacion_minima) || 80)
+}
+
 function scoreColor(pct: number) {
   if (pct >= 80) return '#10b981'
   if (pct >= 60) return '#f59e0b'
@@ -58,7 +69,7 @@ function scoreColor(pct: number) {
 
 function handleCardClick(e: any) {
   if (e.bloqueado) return
-  if (e.ya_respondido && e.porcentaje >= 80) {
+  if (aprobo(e)) {
     alert(`Ya respondiste este examen con una calificación aprobatoria (${e.porcentaje.toFixed(0)}%). No es necesario repetirlo.`)
     return
   }
@@ -111,11 +122,11 @@ function tramitarDC3(e: any) {
 
     <div v-if="examensFiltrados.length" class="exams-grid">
       <div v-for="(e, i) in examensFiltrados" :key="e.id" class="exam-card"
-        :class="{ 'exam-card--locked': e.bloqueado, 'exam-card--done': e.ya_respondido && e.porcentaje >= 80 }"
+        :class="{ 'exam-card--locked': e.bloqueado, 'exam-card--done': aprobo(e) }"
         :style="`--anim-delay: ${i * 60}ms`" @click="handleCardClick(e)" tabindex="0" @keyup.enter="handleCardClick(e)">
         <!-- Thumb -->
         <div class="exam-thumb"
-          :class="e.bloqueado ? 'thumb--locked' : (e.ya_respondido && e.porcentaje >= 80) ? 'thumb--done' : ''">
+          :class="e.bloqueado ? 'thumb--locked' : aprobo(e) ? 'thumb--done' : ''">
           <!-- Bloqueado -->
           <span v-if="e.bloqueado" class="exam-icon">
             <svg width="32" height="32" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
@@ -124,7 +135,7 @@ function tramitarDC3(e: any) {
             </svg>
           </span>
           <!-- Ya respondido -->
-          <span v-else-if="e.ya_respondido && e.porcentaje >= 80" class="exam-icon">
+          <span v-else-if="aprobo(e)" class="exam-icon">
             <svg width="32" height="32" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
               <path d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
             </svg>
@@ -144,9 +155,9 @@ function tramitarDC3(e: any) {
         <div class="exam-body">
           <!-- Badge estado -->
           <span v-if="e.bloqueado" class="exam-badge badge--locked">Bloqueado</span>
-          <span v-else-if="e.ya_respondido && e.porcentaje >= 80" class="exam-badge badge--done">Aprobado</span>
-          <span v-else-if="e.ya_respondido && e.porcentaje < 80" class="exam-badge"
-            style="background: #fee2e2; color: #dc2626;">No aprobado</span>
+          <span v-else-if="aprobo(e)" class="exam-badge badge--done">Aprobado</span>
+          <span v-else-if="e.ya_respondido && !aprobo(e)" class="exam-badge"
+            style="background: #fee2e2; color: #dc2626;">No aprobado (mín. {{ e.calificacion_minima || 80 }}%)</span>
           <span v-else class="exam-badge">Exámen</span>
 
           <h3>{{ e.title }}</h3>
@@ -158,7 +169,7 @@ function tramitarDC3(e: any) {
           </p>
 
           <!-- Completado y Aprobado: puntaje -->
-          <div v-else-if="e.ya_respondido && e.porcentaje >= 80">
+          <div v-else-if="aprobo(e)">
             <div class="exam-score-row">
               <div class="exam-score-bar">
                 <div class="exam-score-fill"
@@ -179,7 +190,7 @@ function tramitarDC3(e: any) {
 
           <!-- Disponible o Reintento: botones -->
           <div v-else class="exam-cta-row">
-            <span class="exam-cta">{{ e.ya_respondido && e.porcentaje < 80 ? '🔄 Reintentar exámen →'
+            <span class="exam-cta">{{ e.ya_respondido && !aprobo(e) ? '🔄 Reintentar exámen →'
               : 'Responder exámen →' }}</span>
                 <button class="exam-window-btn" @click.stop="openInWindow(e.id)" title="Abrir en ventana independiente">
                   <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">

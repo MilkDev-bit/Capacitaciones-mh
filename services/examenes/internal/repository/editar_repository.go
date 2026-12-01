@@ -97,8 +97,11 @@ func (r *postgresExamenesRepository) Update(ctx context.Context, req *examenespb
 		capID = &req.CapacitacionId
 	}
 	if _, err := tx.ExecContext(ctx,
-		`UPDATE examenes SET title=$1, description=$2, capacitacion_id=$3 WHERE id=$4`,
-		req.Title, req.Description, capID, req.ExamenId); err != nil {
+		`UPDATE examenes
+		    SET title=$1, description=$2, capacitacion_id=$3,
+		        calificacion_minima = CASE WHEN $5::numeric > 0 THEN $5::numeric ELSE calificacion_minima END
+		  WHERE id=$4`,
+		req.Title, req.Description, capID, req.ExamenId, minimaParaGuardar(req.CalificacionMinima)); err != nil {
 		return nil, err
 	}
 

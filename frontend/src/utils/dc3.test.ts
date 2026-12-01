@@ -32,6 +32,39 @@ describe('estadoDC3', () => {
     })).toBe('lista')
   })
 
+  describe('examen pendiente', () => {
+    it('detiene la constancia mientras falte aprobar un examen', () => {
+      expect(estadoDC3({ ...base, trabajadorCompleto: true, empresaCompleta: true, examenesPendientes: 1 }))
+        .toBe('falta-examen')
+    })
+
+    it('va antes que la falta de empresa: es lo que depende del alumno', () => {
+      expect(estadoDC3({ ...base, trabajadorCompleto: true, empresaCompleta: false, examenesPendientes: 2 }))
+        .toBe('falta-examen')
+    })
+
+    it('no esconde el formulario del alumno tras el examen', () => {
+      // Puede teclear sus datos mientras prepara el examen.
+      expect(estadoDC3({ ...base, trabajadorCompleto: false, examenesPendientes: 1 }))
+        .toBe('faltan-mios')
+    })
+
+    it('no revoca una constancia ya emitida', () => {
+      // Si el instructor sube la mínima después, quien ya la recibió la conserva.
+      expect(estadoDC3({
+        ...base, trabajadorCompleto: true, empresaCompleta: true,
+        constanciaUrl: 'https://r2/c.docx', examenesPendientes: 1,
+      })).toBe('lista')
+    })
+
+    it('sin exámenes pendientes el flujo no cambia', () => {
+      expect(estadoDC3({ ...base, trabajadorCompleto: true, empresaCompleta: true, examenesPendientes: 0 }))
+        .toBe('sin-emitir')
+      expect(estadoDC3({ ...base, trabajadorCompleto: true, empresaCompleta: true }))
+        .toBe('sin-emitir')
+    })
+  })
+
   it('señala al instructor solo cuando la empresa está incompleta', () => {
     expect(estadoDC3({ ...base, trabajadorCompleto: true })).toBe('falta-empresa')
   })

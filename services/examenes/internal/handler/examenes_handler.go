@@ -112,6 +112,25 @@ func (h *ExamenesHandler) InstructorGetRespuestasUsuario(ctx context.Context, re
 	return r, nil
 }
 
+func (h *ExamenesHandler) InstructorGetIntentos(ctx context.Context, req *examenespb.RespuestasUsuarioRequest) (*examenespb.IntentosResponse, error) {
+	r, err := h.svc.InstructorGetIntentos(ctx, req.ExamenId, req.UserId)
+	if err != nil {
+		return nil, toGRPC(err)
+	}
+	return r, nil
+}
+
+func (h *ExamenesHandler) EstadoExamenesCurso(ctx context.Context, req *examenespb.EstadoExamenesRequest) (*examenespb.EstadoExamenesResponse, error) {
+	if req.CapacitacionId == "" || req.UserId == "" {
+		return nil, status.Error(codes.InvalidArgument, "capacitacion_id y user_id son requeridos")
+	}
+	r, err := h.svc.EstadoExamenesCurso(ctx, req.CapacitacionId, req.UserId)
+	if err != nil {
+		return nil, toGRPC(err)
+	}
+	return r, nil
+}
+
 // ── Admin ──────────────────────────────────────────────────────────────────────
 
 func (h *ExamenesHandler) AdminListExamenes(ctx context.Context, _ *examenespb.EmptyRequest) (*examenespb.ListExamenesResponse, error) {

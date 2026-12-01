@@ -89,7 +89,7 @@ func main() {
 		CursosH:      handler.NewCursosHandler(svc, cfg, mail),
 		LeccionesH:   handler.NewLeccionesHandler(svc, dc3H),
 		DC3H:         dc3H,
-		ExamenesH:    handler.NewExamenesHandler(svc),
+		ExamenesH:    handler.NewExamenesHandler(svc, dc3H),
 		ForosH:       handler.NewForosHandler(svc),
 		MensajesH:    handler.NewMensajesHandler(svc, h),
 		LlamadasH:    llamadasH,

@@ -29,6 +29,9 @@ import (
 	"Prueba-Go/gateway/internal/pdf"
 	"Prueba-Go/gateway/internal/storage"
 	cursospb "Prueba-Go/gen/cursos"
+	examenespb "Prueba-Go/gen/examenes"
+	leccionespb "Prueba-Go/gen/lecciones"
+	usuariospb "Prueba-Go/gen/usuarios"
 	"Prueba-Go/pkg/dc3"
 
 	"github.com/gin-gonic/gin"
@@ -114,6 +117,48 @@ func (e *ErrIncompleta) Error() string {
 // ramas que solo necesitan saber que faltó algo, sin romper a quien ya lo hacía.
 func (e *ErrIncompleta) Is(target error) bool { return target == ErrConstanciaIncompleta }
 
+// ErrExamenPendiente se devuelve cuando el curso tiene exámenes que el alumno
+// todavía no aprueba.
+//
+// Una DC-3 certifica que el trabajador fue capacitado. Hasta ahora se emitía al
+// terminar las lecciones aunque el examen del curso estuviera reprobado o sin
+// presentar, así que la constancia no acreditaba nada. Es un error distinto de
+// ErrIncompleta porque lo que falta no es un dato que alguien pueda teclear: el
+// alumno tiene que aprobar.
+type ErrExamenPendiente struct {
+	Pendientes []*examenespb.ExamenPendiente
+}
+
+// Titulos lista los exámenes pendientes, separados por comas.
+func (e *ErrExamenPendiente) Titulos() string {
+	titulos := make([]string, 0, len(e.Pendientes))
+	for _, p := range e.Pendientes {
+		titulos = append(titulos, p.GetTitulo())
+	}
+	return strings.Join(titulos, ", ")
+}
+
+func (e *ErrExamenPendiente) Error() string {
+	return "faltan exámenes por aprobar: " + e.Titulos()
+}
+
+// pendientesJSON da forma al aviso para el cliente. Se arma a mano y no se
+// serializa el mensaje de gRPC porque este omite los campos en cero, y un
+// examen sin presentar (porcentaje 0, intentos 0) es justo el caso común.
+func pendientesJSON(pendientes []*examenespb.ExamenPendiente) []gin.H {
+	out := make([]gin.H, 0, len(pendientes))
+	for _, p := range pendientes {
+		out = append(out, gin.H{
+			"examen_id":           p.GetExamenId(),
+			"titulo":              p.GetTitulo(),
+			"calificacion_minima": p.GetCalificacionMinima(),
+			"porcentaje":          p.GetPorcentaje(),
+			"intentos":            p.GetIntentos(),
+		})
+	}
+	return out
+}
+
 type DC3Handler struct {
 	c *clients.Clients
 }
@@ -135,8 +180,27 @@ func (h *DC3Handler) EstadoConstancia(ctx *gin.Context) {
 		return
 	}
 
+	// Exámenes por aprobar. Solo importa mientras no hay constancia: una ya
+	// emitida no se revoca porque después cambie una calificación mínima. Un
+	// fallo al consultarlo no tumba el formulario; la compuerta de verdad está
+	// en emitir() y niega ante la duda.
+	examenesPendientes := []gin.H{}
+	examenesError := false
+	if datos.ConstanciaUrl == "" {
+		pendientes, err := h.examenesPendientes(ctx.Request.Context(), userID, ctx.Param("id"))
+		if err != nil {
+			slog.Error("DC-3: no se pudo consultar el estado de los exámenes",
+				"user_id", userID, "curso_id", ctx.Param("id"), "error", err)
+			examenesError = true
+		} else {
+			examenesPendientes = pendientesJSON(pendientes)
+		}
+	}
+
 	ctx.JSON(http.StatusOK, gin.H{
-		"constancia_url": datos.ConstanciaUrl,
+		"examenes_pendientes": examenesPendientes,
+		"examenes_error":      examenesError,
+		"constancia_url":      datos.ConstanciaUrl,
 		// El frontend necesita saber a quién pedirle los datos: al alumno le
 		// muestra el formulario, y si lo que falta es la empresa le dice que
 		// avise a su instructor, porque él no puede hacer nada al respecto.
@@ -294,6 +358,17 @@ func (h *DC3Handler) GuardarDatosYEmitir(ctx *gin.Context) {
 	// anterior sería ignorar en silencio la corrección que acaba de hacer.
 	url, err := h.emitir(ctxEmision, userID, cursoID,
 		ctx.GetString(middleware.CtxUserName), true)
+	var examenPendiente *ErrExamenPendiente
+	if errors.As(err, &examenPendiente) {
+		// 202: sus datos quedaron guardados; la constancia sale al aprobar.
+		ctx.JSON(http.StatusAccepted, gin.H{
+			"guardado":            true,
+			"examenes_pendientes": pendientesJSON(examenPendiente.Pendientes),
+			"mensaje": "Guardamos tus datos. Para recibir la constancia debes aprobar: " +
+				examenPendiente.Titulos() + ".",
+		})
+		return
+	}
 	var incompleta *ErrIncompleta
 	if errors.As(err, &incompleta) {
 		// 202: lo del alumno quedó guardado, pero el documento no salió.
@@ -359,6 +434,50 @@ func (h *DC3Handler) ListMisConstancias(ctx *gin.Context) {
 	ctx.JSON(http.StatusOK, resp.Constancias)
 }
 
+// examenesPendientes devuelve los exámenes del curso que el alumno no ha aprobado.
+func (h *DC3Handler) examenesPendientes(ctx context.Context, userID, cursoID string) ([]*examenespb.ExamenPendiente, error) {
+	resp, err := h.c.Examenes.EstadoExamenesCurso(ctx, &examenespb.EstadoExamenesRequest{
+		CapacitacionId: cursoID,
+		UserId:         userID,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return resp.GetPendientes(), nil
+}
+
+// EmitirSiCursoCompleto emite la constancia si el alumno ya terminó todas las
+// lecciones del curso. No hace nada si le falta alguna.
+//
+// Se llama desde dos sitios: al completar una lección y al aprobar un examen.
+// El segundo es el que cierra el hueco de la compuerta de exámenes: quien
+// terminó las lecciones y aprueba el examen después no vuelve a completar nada,
+// y sin este segundo disparo la constancia no saldría hasta que la pidiera a mano.
+func (h *DC3Handler) EmitirSiCursoCompleto(cursoID, userID string) {
+	bg, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	lecciones, err := h.c.Lecciones.GetLeccionesConProgreso(bg, &leccionespb.CursoUserRequest{
+		CursoId: cursoID,
+		UserId:  userID,
+	})
+	if err != nil || lecciones == nil || len(lecciones.Lecciones) == 0 {
+		return
+	}
+	for _, l := range lecciones.Lecciones {
+		if !l.Completada {
+			return
+		}
+	}
+
+	perfil, err := h.c.Usuarios.GetPublicPerfil(bg, &usuariospb.UserIDRequest{UserId: userID})
+	if err != nil || perfil == nil {
+		slog.Warn("DC-3: sin perfil del alumno", "user_id", userID, "error", err)
+		return
+	}
+	h.EmitirEnSegundoPlano(userID, cursoID, perfil.Name)
+}
+
 // EmitirEnSegundoPlano intenta generar la constancia sin bloquear a quien llama.
 //
 // Es el punto de entrada desde la finalización del curso. Si faltan datos, no
@@ -393,7 +512,13 @@ func (h *DC3Handler) EmitirEnSegundoPlano(userID, cursoID, nombre string) {
 		// dentro de emitir(), así que una constancia ya emitida sale rápido y
 		// devuelve el turno enseguida.
 		url, err := h.emitir(ctx, userID, cursoID, nombre, false)
+		var examenPendiente *ErrExamenPendiente
 		switch {
+		case errors.As(err, &examenPendiente):
+			// No es un fallo: el alumno terminó las lecciones pero le falta
+			// aprobar un examen. Se emite sola cuando lo apruebe.
+			slog.Info("DC-3: constancia pendiente de aprobar examen",
+				"user_id", userID, "curso_id", cursoID, "examenes", len(examenPendiente.Pendientes))
 		case errors.Is(err, ErrConstanciaIncompleta):
 			slog.Info("DC-3: constancia pendiente de datos",
 				"user_id", userID, "curso_id", cursoID)
@@ -502,6 +627,24 @@ func (h *DC3Handler) emitir(ctx context.Context, userID, cursoID, nombreTrabajad
 	if datos.ConstanciaUrl != "" && !reemitir {
 		return datos.ConstanciaUrl, nil
 	}
+
+	// Los exámenes del curso deben estar aprobados.
+	//
+	// Solo en la PRIMERA emisión: si ya hay constancia, lo que se pide es
+	// regenerarla tras corregir un dato impreso, y negárselo porque el
+	// instructor subió después la calificación mínima castigaría a quien ya
+	// había cumplido. Si no se puede consultar el estado de los exámenes se
+	// niega: emitir "por si acaso" es justo el fallo que esto corrige.
+	if datos.ConstanciaUrl == "" {
+		pendientes, err := h.examenesPendientes(ctx, userID, cursoID)
+		if err != nil {
+			return "", fmt.Errorf("no se pudo verificar el estado de los exámenes: %w", err)
+		}
+		if len(pendientes) > 0 {
+			return "", &ErrExamenPendiente{Pendientes: pendientes}
+		}
+	}
+
 	if !datos.EmpresaCompleta || !datos.TrabajadorCompleto {
 		var faltan []string
 		if !datos.TrabajadorCompleto {

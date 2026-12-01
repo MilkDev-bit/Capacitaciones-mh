@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -31,9 +32,41 @@ func examenesASCII(s string) string {
 	return b.String()
 }
 
-type ExamenesHandler struct{ c *clients.Clients }
+type ExamenesHandler struct {
+	c *clients.Clients
+	// dc3 se avisa cuando alguien aprueba un examen: es la segunda mitad de la
+	// condición para emitir la constancia (la primera es terminar las lecciones).
+	dc3 *DC3Handler
+}
 
-func NewExamenesHandler(c *clients.Clients) *ExamenesHandler { return &ExamenesHandler{c: c} }
+func NewExamenesHandler(c *clients.Clients, dc3 *DC3Handler) *ExamenesHandler {
+	return &ExamenesHandler{c: c, dc3: dc3}
+}
+
+// validarMinima acepta 0 (no indicada) o un porcentaje de 1 a 100.
+func validarMinima(v float64) bool { return v == 0 || (v >= 1 && v <= 100) }
+
+// alAprobar dispara la emisión de la constancia cuando el alumno acaba de
+// aprobar un examen.
+//
+// Con la constancia condicionada a los exámenes, quien termina las lecciones
+// antes de aprobar no vuelve a completar nada: sin este aviso la constancia no
+// saldría hasta que alguien la pidiera a mano. Corre en segundo plano y no puede
+// hacer fallar la entrega del examen.
+func (h *ExamenesHandler) alAprobar(examenID, userID string) {
+	if h.dc3 == nil {
+		return
+	}
+	go func() {
+		bg, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		ex, err := h.c.Examenes.GetExamen(bg, &examenespb.ExamenUserRequest{ExamenId: examenID, UserId: userID})
+		if err != nil || ex.GetCapacitacionId() == "" {
+			return
+		}
+		h.dc3.EmitirSiCursoCompleto(ex.GetCapacitacionId(), userID)
+	}()
+}
 
 // GET /api/mis-examenes
 func (h *ExamenesHandler) ListMisExamenes(ctx *gin.Context) {
@@ -104,6 +137,9 @@ func (h *ExamenesHandler) SubmitExamen(ctx *gin.Context) {
 	if err != nil {
 		grpcToHTTP(ctx, err)
 		return
+	}
+	if resp.GetAprobado() {
+		h.alAprobar(ctx.Param("id"), ctx.GetString(middleware.CtxUserID))
 	}
 	ctx.JSON(http.StatusOK, resp)
 }
@@ -310,6 +346,48 @@ func (h *ExamenesHandler) InstructorGetRespuestasUsuario(ctx *gin.Context) {
 	ctx.JSON(http.StatusOK, out)
 }
 
+// GET /api/instructor/examenes/:id/resultados/:user_id/intentos
+//
+// Historial de envíos de un alumno: cuántas veces lo presentó y cómo evolucionó.
+// Mismo permiso que el detalle de respuestas: dueño del examen o revisor del curso.
+func (h *ExamenesHandler) InstructorGetIntentos(ctx *gin.Context) {
+	examenID := ctx.Param("id")
+	instructorID := ctx.GetString(middleware.CtxUserID)
+
+	if _, err := h.c.Examenes.InstructorGetResultados(ctx.Request.Context(), &examenespb.ExamenRequest{
+		ExamenId:        examenID,
+		UserId:          instructorID,
+		CapacitacionIds: h.cursosQueRevisa(ctx, instructorID),
+	}); err != nil {
+		grpcToHTTP(ctx, err)
+		return
+	}
+
+	resp, err := h.c.Examenes.InstructorGetIntentos(ctx.Request.Context(), &examenespb.RespuestasUsuarioRequest{
+		ExamenId: examenID,
+		UserId:   ctx.Param("user_id"),
+	})
+	if err != nil {
+		grpcToHTTP(ctx, err)
+		return
+	}
+	// Se arma a mano: el JSON del mensaje omite los campos en cero, y un intento
+	// con 0 puntos o sin aprobar es justo lo que el instructor quiere ver.
+	out := make([]gin.H, 0, len(resp.GetIntentos()))
+	for _, i := range resp.GetIntentos() {
+		out = append(out, gin.H{
+			"numero":              i.GetNumero(),
+			"puntaje":             i.GetPuntaje(),
+			"puntaje_max":         i.GetPuntajeMax(),
+			"porcentaje":          i.GetPorcentaje(),
+			"calificacion_minima": i.GetCalificacionMinima(),
+			"aprobado":            i.GetAprobado(),
+			"created_at":          i.GetCreatedAt(),
+		})
+	}
+	ctx.JSON(http.StatusOK, out)
+}
+
 // POST /api/instructor/examenes
 func (h *ExamenesHandler) InstructorCreateExamen(ctx *gin.Context) {
 	var body struct {
@@ -326,9 +404,17 @@ func (h *ExamenesHandler) InstructorCreateExamen(ctx *gin.Context) {
 				EsCorrecta bool   `json:"es_correcta"`
 			} `json:"opciones"`
 		} `json:"preguntas"`
+
+		// Porcentaje mínimo para aprobar, de 1 a 100. Vacío: al crear se usa 80 y
+		// al editar se conserva la actual.
+		CalificacionMinima float64 `json:"calificacion_minima"`
 	}
 	if err := ctx.ShouldBindJSON(&body); err != nil {
 		ctx.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	if !validarMinima(body.CalificacionMinima) {
+		ctx.JSON(http.StatusBadRequest, gin.H{"error": "la calificación mínima debe estar entre 1 y 100"})
 		return
 	}
 	var preguntas []*examenespb.PreguntaInput
@@ -347,6 +433,8 @@ func (h *ExamenesHandler) InstructorCreateExamen(ctx *gin.Context) {
 		Description:    body.Description,
 		CapacitacionId: body.CapacitacionID,
 		Preguntas:      preguntas,
+		// 0 = no indicada; el servicio decide el valor por defecto.
+		CalificacionMinima: body.CalificacionMinima,
 	})
 	if err != nil {
 		grpcToHTTP(ctx, err)
@@ -397,9 +485,18 @@ func (h *ExamenesHandler) InstructorUpdateExamen(ctx *gin.Context) {
 				EsCorrecta bool   `json:"es_correcta"`
 			} `json:"opciones"`
 		} `json:"preguntas"`
+
+		// Porcentaje mínimo para aprobar, de 1 a 100. Vacío: al crear se usa 80 y
+		// al editar se conserva la actual.
+		CalificacionMinima float64 `json:"calificacion_minima"`
 	}
 	if err := ctx.ShouldBindJSON(&body); err != nil {
 		ctx.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	if !validarMinima(body.CalificacionMinima) {
+		ctx.JSON(http.StatusBadRequest, gin.H{"error": "la calificación mínima debe estar entre 1 y 100"})
 		return
 	}
 
@@ -424,6 +521,8 @@ func (h *ExamenesHandler) InstructorUpdateExamen(ctx *gin.Context) {
 		Description:    body.Description,
 		CapacitacionId: body.CapacitacionID,
 		Preguntas:      preguntas,
+		// 0 = no indicada; el servicio decide el valor por defecto.
+		CalificacionMinima: body.CalificacionMinima,
 	})
 	if err != nil {
 		grpcToHTTP(ctx, err)
@@ -472,9 +571,17 @@ func (h *ExamenesHandler) AdminCreateExamen(ctx *gin.Context) {
 				EsCorrecta bool   `json:"es_correcta"`
 			} `json:"opciones"`
 		} `json:"preguntas"`
+
+		// Porcentaje mínimo para aprobar, de 1 a 100. Vacío: al crear se usa 80 y
+		// al editar se conserva la actual.
+		CalificacionMinima float64 `json:"calificacion_minima"`
 	}
 	if err := ctx.ShouldBindJSON(&body); err != nil {
 		ctx.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	if !validarMinima(body.CalificacionMinima) {
+		ctx.JSON(http.StatusBadRequest, gin.H{"error": "la calificación mínima debe estar entre 1 y 100"})
 		return
 	}
 	var preguntas []*examenespb.PreguntaInput
@@ -493,6 +600,8 @@ func (h *ExamenesHandler) AdminCreateExamen(ctx *gin.Context) {
 		Description:    body.Description,
 		CapacitacionId: body.CapacitacionID,
 		Preguntas:      preguntas,
+		// 0 = no indicada; el servicio decide el valor por defecto.
+		CalificacionMinima: body.CalificacionMinima,
 	})
 	if err != nil {
 		grpcToHTTP(ctx, err)
