@@ -499,6 +499,10 @@ func (h *LeccionesHandler) InstructorCreateLeccion(ctx *gin.Context) {
 		ctx.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
+	// El módulo y el submódulo llegan en el cuerpo y deben ser de ESTE curso.
+	if !h.jerarquiaValida(ctx, body.ModuloID, body.SubmoduloID) {
+		return
+	}
 	resp, err := h.c.Lecciones.InstructorCreateLeccion(ctx.Request.Context(), &leccionespb.CreateLeccionRequest{
 		CursoId:        ctx.Param("id"),
 		Title:          body.Title,
@@ -541,6 +545,10 @@ func (h *LeccionesHandler) InstructorUpdateLeccion(ctx *gin.Context) {
 	}
 	if err := ctx.ShouldBindJSON(&body); err != nil {
 		ctx.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	// El módulo y el submódulo llegan en el cuerpo y deben ser de ESTE curso.
+	if !h.jerarquiaValida(ctx, body.ModuloID, body.SubmoduloID) {
 		return
 	}
 	resp, err := h.c.Lecciones.InstructorUpdateLeccion(ctx.Request.Context(), &leccionespb.UpdateLeccionRequest{
@@ -767,8 +775,21 @@ func (h *LeccionesHandler) GetEntregaActividadUsuario(ctx *gin.Context) {
 }
 
 // GET /api/instructor/capacitaciones/:id/entregas ó /api/instructor/entregas
+//
+// Con :id en la URL el middleware ya comprobó que el curso es del instructor (o
+// que lo revisa). Sin él —/api/instructor/entregas— la lista se acota aquí a los
+// cursos del instructor.
+//
+// Antes el acotado se omitía si la consulta de cursos fallaba, así que un error
+// de cursos-service devolvía las entregas de TODOS los alumnos de todos los
+// cursos; y `?curso_id=` se aceptaba sin comprobar a quién pertenecía. Ahora
+// cualquier fallo niega.
 func (h *LeccionesHandler) InstructorListEntregas(ctx *gin.Context) {
+	userID := ctx.GetString(middleware.CtxUserID)
+	esAdmin := ctx.GetString(middleware.CtxUserRole) == "admin"
+
 	cursoID := ctx.Param("id")
+	deURL := cursoID != ""
 	if cursoID == "" {
 		cursoID = ctx.Query("curso_id")
 	}
@@ -776,32 +797,48 @@ func (h *LeccionesHandler) InstructorListEntregas(ctx *gin.Context) {
 	if leccionID == "" {
 		leccionID = ctx.Query("leccion_id")
 	}
+
+	// Cursos que este instructor puede ver. Solo hace falta cuando el permiso no
+	// lo resolvió ya el middleware de la ruta.
+	var permitidos map[string]bool
+	if !esAdmin && !deURL {
+		cursosResp, err := h.c.Cursos.InstructorListCapacitaciones(ctx.Request.Context(), &cursospb.UserRequest{UserId: userID})
+		if err != nil {
+			slog.Error("InstructorListEntregas: no se pudieron leer los cursos del instructor",
+				"user_id", userID, "error", err)
+			ctx.JSON(http.StatusServiceUnavailable, gin.H{"error": "no se pudo verificar el permiso, intenta de nuevo"})
+			return
+		}
+		permitidos = make(map[string]bool, len(cursosResp.GetCursos()))
+		for _, c := range cursosResp.GetCursos() {
+			permitidos[c.GetId()] = true
+		}
+		// `?curso_id=` explícito: debe ser uno de los suyos. 404 y no 403, como
+		// en el resto, para no revelar qué cursos existen.
+		if cursoID != "" && !permitidos[cursoID] {
+			ctx.JSON(http.StatusNotFound, gin.H{"error": "capacitación no encontrada"})
+			return
+		}
+	}
+
 	resp, err := h.c.Lecciones.InstructorListEntregas(ctx.Request.Context(), &leccionespb.InstructorListEntregasRequest{
 		CursoId:      cursoID,
 		LeccionId:    leccionID,
-		InstructorId: ctx.GetString("userID"),
+		InstructorId: userID,
 	})
 	if err != nil {
 		grpcToHTTP(ctx, err)
 		return
 	}
 	if resp != nil {
-		if cursoID == "" && leccionID == "" {
-			userID := ctx.GetString("userID")
-			cursosResp, cErr := h.c.Cursos.InstructorListCapacitaciones(ctx.Request.Context(), &cursospb.UserRequest{UserId: userID})
-			if cErr == nil && cursosResp != nil {
-				instructorCursos := make(map[string]bool)
-				for _, c := range cursosResp.Cursos {
-					instructorCursos[c.Id] = true
+		if permitidos != nil && cursoID == "" {
+			filtradas := make([]*leccionespb.EntregaResponse, 0, len(resp.Entregas))
+			for _, e := range resp.Entregas {
+				if permitidos[e.CapacitacionId] {
+					filtradas = append(filtradas, e)
 				}
-				var filtered []*leccionespb.EntregaResponse
-				for _, e := range resp.Entregas {
-					if instructorCursos[e.CapacitacionId] {
-						filtered = append(filtered, e)
-					}
-				}
-				resp.Entregas = filtered
 			}
+			resp.Entregas = filtradas
 		}
 		h.enrichEntregasSlice(ctx.Request.Context(), resp.Entregas)
 	}

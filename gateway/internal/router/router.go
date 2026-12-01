@@ -266,25 +266,37 @@ func New(d Deps) *gin.Engine {
 				inst.PUT("/capacitaciones/:id", d.CursosH.InstructorUpdateCapacitacion)
 				inst.DELETE("/capacitaciones/:id", d.CursosH.InstructorDeleteCapacitacion)
 
+				// Permisos sobre el curso de la URL. InstructorMW solo mira el rol; sin
+				// esto cualquier instructor leía y editaba cualquier curso conociendo su
+				// id. Ver handler/curso_acceso.go.
+				//   · propio:    dueño del curso. Todo lo que modifica contenido.
+				//   · revisable: dueño o revisor asignado. Lecturas del panel de revisión;
+				//                el revisor califica pero no edita.
+				//   · recursos:  los ids de módulo, submódulo, lección o pregunta de la URL
+				//                pertenecen a ese curso.
+				propio := d.LeccionesH.CursoPropio()
+				revisable := d.LeccionesH.CursoRevisable()
+				recursos := d.LeccionesH.RecursosDelCurso()
+
 				// Lecciones — instructor
-				inst.GET("/capacitaciones/:id/tree", d.LeccionesH.InstructorGetCursoTree)
-				inst.GET("/capacitaciones/:id/lecciones", d.LeccionesH.InstructorListLecciones)
-				inst.POST("/capacitaciones/:id/lecciones", d.LeccionesH.InstructorCreateLeccion)
-				inst.PUT("/capacitaciones/:id/lecciones/:leccion_id", d.LeccionesH.InstructorUpdateLeccion)
-				inst.DELETE("/capacitaciones/:id/lecciones/:leccion_id", d.LeccionesH.InstructorDeleteLeccion)
-				inst.PUT("/capacitaciones/:id/lecciones/reorder", d.LeccionesH.InstructorReorderLecciones)
+				inst.GET("/capacitaciones/:id/tree", revisable, d.LeccionesH.InstructorGetCursoTree)
+				inst.GET("/capacitaciones/:id/lecciones", revisable, d.LeccionesH.InstructorListLecciones)
+				inst.POST("/capacitaciones/:id/lecciones", propio, d.LeccionesH.InstructorCreateLeccion)
+				inst.PUT("/capacitaciones/:id/lecciones/:leccion_id", propio, recursos, d.LeccionesH.InstructorUpdateLeccion)
+				inst.DELETE("/capacitaciones/:id/lecciones/:leccion_id", propio, recursos, d.LeccionesH.InstructorDeleteLeccion)
+				inst.PUT("/capacitaciones/:id/lecciones/reorder", propio, d.LeccionesH.InstructorReorderLecciones)
 
 				// Módulos — instructor
-				inst.POST("/capacitaciones/:id/modulos", d.LeccionesH.InstructorCreateModulo)
-				inst.PUT("/capacitaciones/:id/modulos/:modulo_id", d.LeccionesH.InstructorUpdateModulo)
-				inst.DELETE("/capacitaciones/:id/modulos/:modulo_id", d.LeccionesH.InstructorDeleteModulo)
-				inst.PUT("/capacitaciones/:id/modulos/reorder", d.LeccionesH.InstructorReorderModulos)
+				inst.POST("/capacitaciones/:id/modulos", propio, d.LeccionesH.InstructorCreateModulo)
+				inst.PUT("/capacitaciones/:id/modulos/:modulo_id", propio, recursos, d.LeccionesH.InstructorUpdateModulo)
+				inst.DELETE("/capacitaciones/:id/modulos/:modulo_id", propio, recursos, d.LeccionesH.InstructorDeleteModulo)
+				inst.PUT("/capacitaciones/:id/modulos/reorder", propio, d.LeccionesH.InstructorReorderModulos)
 
 				// Submódulos — instructor
-				inst.POST("/capacitaciones/:id/modulos/:modulo_id/submodulos", d.LeccionesH.InstructorCreateSubmodulo)
-				inst.PUT("/capacitaciones/:id/modulos/:modulo_id/submodulos/:submodulo_id", d.LeccionesH.InstructorUpdateSubmodulo)
-				inst.DELETE("/capacitaciones/:id/modulos/:modulo_id/submodulos/:submodulo_id", d.LeccionesH.InstructorDeleteSubmodulo)
-				inst.PUT("/capacitaciones/:id/modulos/:modulo_id/submodulos/reorder", d.LeccionesH.InstructorReorderSubmodulos)
+				inst.POST("/capacitaciones/:id/modulos/:modulo_id/submodulos", propio, recursos, d.LeccionesH.InstructorCreateSubmodulo)
+				inst.PUT("/capacitaciones/:id/modulos/:modulo_id/submodulos/:submodulo_id", propio, recursos, d.LeccionesH.InstructorUpdateSubmodulo)
+				inst.DELETE("/capacitaciones/:id/modulos/:modulo_id/submodulos/:submodulo_id", propio, recursos, d.LeccionesH.InstructorDeleteSubmodulo)
+				inst.PUT("/capacitaciones/:id/modulos/:modulo_id/submodulos/reorder", propio, recursos, d.LeccionesH.InstructorReorderSubmodulos)
 
 				inst.PATCH("/capacitaciones/:id/toggle-public", d.CursosH.InstructorTogglePublic)
 				inst.POST("/capacitaciones/:id/reset-codigo", d.CursosH.InstructorResetCodigo)
@@ -302,12 +314,13 @@ func New(d Deps) *gin.Engine {
 				inst.GET("/users", d.UsuariosH.ListUsers)
 				inst.POST("/asignar", d.CursosH.InstructorAsignar)
 
-				inst.GET("/capacitaciones/:id/intermedias", d.LeccionesH.InstructorListPreguntasIntermedias)
-				inst.POST("/capacitaciones/:id/intermedias", d.LeccionesH.InstructorCreatePreguntaIntermedia)
-				inst.DELETE("/capacitaciones/:id/intermedias/:pregunta_id", d.LeccionesH.InstructorDeletePreguntaIntermedia)
+				inst.GET("/capacitaciones/:id/intermedias", revisable, d.LeccionesH.InstructorListPreguntasIntermedias)
+				inst.POST("/capacitaciones/:id/intermedias", propio, d.LeccionesH.InstructorCreatePreguntaIntermedia)
+				inst.DELETE("/capacitaciones/:id/intermedias/:pregunta_id", propio, recursos, d.LeccionesH.InstructorDeletePreguntaIntermedia)
 
-				inst.GET("/capacitaciones/:id/entregas", d.LeccionesH.InstructorListEntregas)
-				inst.GET("/capacitaciones/:id/lecciones/:leccion_id/entregas", d.LeccionesH.InstructorListEntregas)
+				inst.GET("/capacitaciones/:id/entregas", revisable, d.LeccionesH.InstructorListEntregas)
+				inst.GET("/capacitaciones/:id/lecciones/:leccion_id/entregas", revisable, recursos, d.LeccionesH.InstructorListEntregas)
+				// Sin :id, así que el permiso lo resuelve el propio handler.
 				inst.GET("/entregas", d.LeccionesH.InstructorListEntregas)
 
 				inst.GET("/examenes", d.ExamenesH.InstructorListExamenes)
