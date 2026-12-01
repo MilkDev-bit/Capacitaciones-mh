@@ -3,6 +3,7 @@ package handler
 import (
 	"encoding/json"
 	"io"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -221,6 +222,20 @@ func (h *ExamenesHandler) InstructorGetRespuestasUsuario(ctx *gin.Context) {
 	examenID := ctx.Param("id")
 	userID := ctx.Param("user_id")
 
+	// Autorización: este endpoint no la tenía y devolvía las respuestas de
+	// cualquier alumno a cualquier instructor que conociera los ids. Se reutiliza
+	// la comprobación de InstructorGetResultados (dueño del examen o revisor del
+	// curso; NotFound si no) en lugar de duplicar la regla aquí.
+	instructorID := ctx.GetString(middleware.CtxUserID)
+	if _, err := h.c.Examenes.InstructorGetResultados(ctx.Request.Context(), &examenespb.ExamenRequest{
+		ExamenId:        examenID,
+		UserId:          instructorID,
+		CapacitacionIds: h.cursosQueRevisa(ctx, instructorID),
+	}); err != nil {
+		grpcToHTTP(ctx, err)
+		return
+	}
+
 	resp, err := h.c.Examenes.InstructorGetRespuestasUsuario(ctx.Request.Context(), &examenespb.RespuestasUsuarioRequest{
 		ExamenId: examenID,
 		UserId:   userID,
@@ -230,11 +245,20 @@ func (h *ExamenesHandler) InstructorGetRespuestasUsuario(ctx *gin.Context) {
 		return
 	}
 
-	exResp, _ := h.c.Examenes.GetExamen(ctx.Request.Context(), &examenespb.ExamenUserRequest{
+	exResp, err := h.c.Examenes.GetExamen(ctx.Request.Context(), &examenespb.ExamenUserRequest{
 		ExamenId: examenID,
+		UserId:   userID,
 	})
+	if err != nil {
+		// Antes se descartaba: la respuesta salía sin texto de las opciones y la
+		// pantalla mostraba "Sin respuesta" sin ninguna pista del motivo.
+		slog.Error("InstructorGetRespuestasUsuario: no se pudo leer el examen",
+			"examen_id", examenID, "error", err)
+		grpcToHTTP(ctx, err)
+		return
+	}
 
-	ansMap := make(map[string]*examenespb.RespuestaDetalle)
+	ansMap :=make(map[string]*examenespb.RespuestaDetalle)
 	if resp != nil {
 		for _, ans := range resp.Respuestas {
 			ansMap[ans.PreguntaId] = ans

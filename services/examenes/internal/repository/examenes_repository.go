@@ -205,13 +205,22 @@ func (r *postgresExamenesRepository) FindByID(ctx context.Context, examenID stri
 		        capacitacion_id, created_at, false AS ya_respondido, 0 AS porcentaje FROM examenes WHERE id=$1 AND deleted_at IS NULL`, examenID)
 }
 
+// FindByIDWithUser trae el examen y, si userID no está vacío, si ese usuario ya
+// lo respondió y con qué porcentaje.
+//
+// userID vacío es válido: el gateway lo usa para leer la estructura del examen
+// al revisar resultados, donde no hay "usuario actual". Antes se comparaba
+// `user_id = ''` contra una columna UUID, Postgres respondía "invalid input
+// syntax for type uuid" y como el gateway descartaba ese error, el detalle de
+// respuestas salía vacío ("Sin respuesta" en todo) y el puntaje máximo caía al
+// valor por defecto de 10. NULLIF convierte '' en NULL, que no iguala a nada.
 func (r *postgresExamenesRepository) FindByIDWithUser(ctx context.Context, examenID, userID string) (*Examen, error) {
 	e := &Examen{}
 	return e, r.db.GetContext(ctx, e,
 		`SELECT ex.id, ex.title, COALESCE(ex.description,'') description, ex.instructor_id,
 		        ex.capacitacion_id, ex.created_at,
 		        EXISTS(
-		           SELECT 1 FROM respuestas_examen r WHERE r.examen_id=ex.id AND r.user_id=$2
+		           SELECT 1 FROM respuestas_examen r WHERE r.examen_id=ex.id AND r.user_id=NULLIF($2::text,'')::uuid
 		        ) AS ya_respondido,
 		        COALESCE((
 		           SELECT CASE WHEN SUM(COALESCE(p2.valor,1))>0
@@ -220,7 +229,7 @@ func (r *postgresExamenesRepository) FindByIDWithUser(ctx context.Context, exame
 		           FROM respuestas_examen r2
 		           INNER JOIN preguntas p2 ON p2.id=r2.pregunta_id
 		           LEFT  JOIN opciones  o2 ON o2.id=r2.opcion_id
-		           WHERE r2.examen_id=ex.id AND r2.user_id=$2
+		           WHERE r2.examen_id=ex.id AND r2.user_id=NULLIF($2::text,'')::uuid
 		        ),0) AS porcentaje
 		 FROM examenes ex WHERE ex.id=$1 AND ex.deleted_at IS NULL`, examenID, userID)
 }
